@@ -1,0 +1,6 @@
+{
+  "name": "RoadPulse",
+  "description": "Driving-focused navigation app with live traffic, speed camera alerts, and Dark Cockpit HUD.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,247 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidCoordinate(lat, lng) {
+      return lat is number && lat >= -90 && lat <= 90 &&
+             lng is number && lng >= -180 && lng <= 180;
+    }
+
+    function isValidUserPlanCreate(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userId == request.auth.uid &&
+             data.plan == 'trial' &&
+             data.trialStart is timestamp && data.trialStart <= request.time &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidUserPlanClockSync(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.plan is string && data.plan in ['free', 'trial', 'pro'] &&
+             (!('trialStart' in data) || data.trialStart == null || data.trialStart is timestamp) &&
+             (!('trialEnds' in data) || data.trialEnds == null || data.trialEnds is timestamp) &&
+             (!('proUntil' in data) || data.proUntil == null || data.proUntil is timestamp) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidWaitlistEntry(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userId == request.auth.uid &&
+             data.email is string && data.email.size() <= 160 &&
+             data.selectedTier is string && data.selectedTier in ['monthly', 'yearly'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSavedPlace(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userId == request.auth.uid &&
+             data.label is string && data.label.size() >= 1 && data.label.size() <= 80 &&
+             data.address is string && data.address.size() <= 300 &&
+             data.category is string && data.category in ['HOME', 'WORK', 'FAVORITE'] &&
+             isValidCoordinate(data.latitude, data.longitude) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidRecentSearch(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userId == request.auth.uid &&
+             data.queryText is string && data.queryText.size() >= 1 && data.queryText.size() <= 120 &&
+             data.placeName is string && data.placeName.size() >= 1 && data.placeName.size() <= 160 &&
+             data.address is string && data.address.size() <= 300 &&
+             isValidCoordinate(data.latitude, data.longitude) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // Per-user plan and one-time 7-day trial document.
+    // Users can only read their own doc; cannot write proUntil or trialEnds;
+    // cannot escalate plan or modify trialStart after one-time trial creation; cannot delete to reset trial.
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      // One-time trial activation: strictly locks keys so client can NEVER set plan='pro', proUntil, or trialEnds
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'plan', 'trialStart', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'plan', 'trialStart', 'createdAt', 'updatedAt']) &&
+                       isValidUserPlanCreate(incoming());
+
+      // Client updates are strictly limited to touching updatedAt with serverTimestamp() for server-clock sync.
+      // plan, trialStart, trialEnds, proUntil, userId, and createdAt are immutable from the client.
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserPlanClockSync(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().plan == existing().plan &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // Pro launch waitlist (PII email strictly isolated to owner)
+    match /pro_waitlist/{entryId} {
+      allow get: if isOwner(entryId) && isValidId(entryId);
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+
+      allow create: if isOwner(entryId) &&
+                       isValidId(entryId) &&
+                       incoming().keys().hasAll(['userId', 'email', 'selectedTier', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'selectedTier', 'createdAt', 'updatedAt']) &&
+                       isValidWaitlistEntry(incoming());
+
+      allow update: if isOwner(entryId) &&
+                       isValidId(entryId) &&
+                       isValidWaitlistEntry(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['email', 'selectedTier', 'updatedAt']);
+
+      allow delete: if isOwner(entryId) && isValidId(entryId);
+    }
+
+    match /users/{userId}/saved_places/{placeId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(placeId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(placeId) &&
+                       incoming().keys().hasAll(['userId', 'label', 'address', 'category', 'latitude', 'longitude', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'label', 'address', 'category', 'latitude', 'longitude', 'createdAt', 'updatedAt']) &&
+                       isValidSavedPlace(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(placeId) &&
+                       isValidSavedPlace(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['label', 'address', 'category', 'latitude', 'longitude', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(placeId);
+    }
+
+    function isValidCommunityReport(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.reportType is string && data.reportType in [
+               'MOBILE_CAMERA',
+               'FIXED_CAMERA',
+               'RED_LIGHT_CAMERA',
+               'POLICE_CHECK',
+               'HAZARD',
+               'ACCIDENT',
+               'ROAD_CLOSURE'
+             ] &&
+             isValidCoordinate(data.latitude, data.longitude) &&
+             data.speedLimitKmh is int && data.speedLimitKmh >= 0 && data.speedLimitKmh <= 200 &&
+             data.roadName is string && data.roadName.size() <= 160 &&
+             data.confirmCount is int && data.confirmCount >= 1 && data.confirmCount <= 5000 &&
+             data.dismissCount is int && data.dismissCount >= 0 && data.dismissCount <= 5000 &&
+             data.voterUids is list && data.voterUids.size() >= 1 && data.voterUids.size() <= 100 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/recent_searches/{searchId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(searchId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(searchId) &&
+                       incoming().keys().hasAll(['userId', 'queryText', 'placeName', 'address', 'latitude', 'longitude', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'queryText', 'placeName', 'address', 'latitude', 'longitude', 'createdAt', 'updatedAt']) &&
+                       isValidRecentSearch(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(searchId) &&
+                       isValidRecentSearch(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['queryText', 'placeName', 'address', 'latitude', 'longitude', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(searchId);
+    }
+
+    // Shared community speed cameras & road hazard reports (signed-in drivers only; no PII).
+    // Create requires reporter UID + initial confirmCount=1, dismissCount=0, voterUids=[uid].
+    // Update strictly allows a single peer vote (+1 confirm OR +1 dismiss) per UID without mutating metadata.
+    // Delete is restricted strictly to the original reporter.
+    match /community_reports/{reportId} {
+      allow list: if isSignedIn();
+      allow get: if isSignedIn() && isValidId(reportId);
+
+      allow create: if isSignedIn() &&
+                       isValidId(reportId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'reportType', 'latitude', 'longitude',
+                         'speedLimitKmh', 'roadName', 'confirmCount', 'dismissCount',
+                         'voterUids', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'reportType', 'latitude', 'longitude',
+                         'speedLimitKmh', 'roadName', 'confirmCount', 'dismissCount',
+                         'voterUids', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().confirmCount == 1 &&
+                       incoming().dismissCount == 0 &&
+                       incoming().voterUids.size() == 1 &&
+                       incoming().voterUids[0] == request.auth.uid &&
+                       isValidCommunityReport(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(reportId) &&
+                       isValidCommunityReport(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().reportType == existing().reportType &&
+                       incoming().latitude == existing().latitude &&
+                       incoming().longitude == existing().longitude &&
+                       incoming().speedLimitKmh == existing().speedLimitKmh &&
+                       incoming().roadName == existing().roadName &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'confirmCount', 'dismissCount', 'voterUids', 'updatedAt'
+                       ]) &&
+                       !(request.auth.uid in existing().voterUids) &&
+                       existing().voterUids.size() < 100 &&
+                       incoming().voterUids.size() == existing().voterUids.size() + 1 &&
+                       incoming().voterUids.hasAll(existing().voterUids) &&
+                       request.auth.uid in incoming().voterUids &&
+                       (
+                         (incoming().confirmCount == existing().confirmCount + 1 && incoming().dismissCount == existing().dismissCount) ||
+                         (incoming().dismissCount == existing().dismissCount + 1 && incoming().confirmCount == existing().confirmCount)
+                       );
+
+      allow delete: if isValidId(reportId) && isOwner(existing().userId);
+    }
+  }
+}

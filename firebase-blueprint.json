@@ -1,0 +1,290 @@
+{
+  "entities": {
+    "UserPlan": {
+      "title": "UserPlan",
+      "description": "Server-authoritative subscription and one-time 7-day trial state for a signed-in user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "plan": {
+          "type": "string",
+          "enum": ["free", "trial", "pro"],
+          "description": "Current plan tier. Clients can only initialize 'trial' once on create; 'pro' is server-only."
+        },
+        "trialStart": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the one-time 7-day trial started."
+        },
+        "trialEnds": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional server-written trial end timestamp (never client-writable)."
+        },
+        "proUntil": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional server-written paid Pro expiry timestamp set after payment confirmation (never client-writable)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last server timestamp ping used as authoritative server clock reference."
+        }
+      },
+      "required": [
+        "userId",
+        "plan",
+        "trialStart",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProWaitlistEntry": {
+      "title": "ProWaitlistEntry",
+      "description": "User waitlist signup for RoadPulse Pro payments launch.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "email": {
+          "type": "string",
+          "description": "Optional contact email for launch notification (0-160 chars)."
+        },
+        "selectedTier": {
+          "type": "string",
+          "enum": ["monthly", "yearly"],
+          "description": "Billing tier the user expressed interest in."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp."
+        }
+      },
+      "required": [
+        "userId",
+        "email",
+        "selectedTier",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SavedPlace": {
+      "title": "SavedPlace",
+      "description": "A user's saved navigation place such as Home, Work, or Favorite.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "label": {
+          "type": "string",
+          "description": "Display label for the saved place (1-80 chars)."
+        },
+        "address": {
+          "type": "string",
+          "description": "Formatted street address or locality (0-300 chars)."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["HOME", "WORK", "FAVORITE"],
+          "description": "Saved place category."
+        },
+        "latitude": {
+          "type": "number",
+          "description": "WGS84 latitude in degrees (-90 to 90)."
+        },
+        "longitude": {
+          "type": "number",
+          "description": "WGS84 longitude in degrees (-180 to 180)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "label",
+        "address",
+        "category",
+        "latitude",
+        "longitude",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RecentSearch": {
+      "title": "RecentSearch",
+      "description": "A user's recent geocoding search destination.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "queryText": {
+          "type": "string",
+          "description": "Original user search query string (1-120 chars)."
+        },
+        "placeName": {
+          "type": "string",
+          "description": "Short destination name (1-160 chars)."
+        },
+        "address": {
+          "type": "string",
+          "description": "Full formatted address (0-300 chars)."
+        },
+        "latitude": {
+          "type": "number",
+          "description": "WGS84 latitude in degrees (-90 to 90)."
+        },
+        "longitude": {
+          "type": "number",
+          "description": "WGS84 longitude in degrees (-180 to 180)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last search server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "queryText",
+        "placeName",
+        "address",
+        "latitude",
+        "longitude",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CommunityReport": {
+      "title": "CommunityReport",
+      "description": "Driver-submitted speed camera, enforcement check, or road hazard with peer confirmation counters.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the reporting driver."
+        },
+        "reportType": {
+          "type": "string",
+          "enum": [
+            "MOBILE_CAMERA",
+            "FIXED_CAMERA",
+            "RED_LIGHT_CAMERA",
+            "POLICE_CHECK",
+            "HAZARD",
+            "ACCIDENT",
+            "ROAD_CLOSURE"
+          ],
+          "description": "Category of community camera or road hazard report."
+        },
+        "latitude": {
+          "type": "number",
+          "description": "WGS84 latitude (-90 to 90)."
+        },
+        "longitude": {
+          "type": "number",
+          "description": "WGS84 longitude (-180 to 180)."
+        },
+        "speedLimitKmh": {
+          "type": "integer",
+          "description": "Optional speed limit in km/h (0 when unspecified, up to 200)."
+        },
+        "roadName": {
+          "type": "string",
+          "description": "Resolved street or highway label (0-160 chars)."
+        },
+        "confirmCount": {
+          "type": "integer",
+          "description": "Number of drivers who confirmed the camera or hazard is still present."
+        },
+        "dismissCount": {
+          "type": "integer",
+          "description": "Number of drivers who reported the camera or hazard is gone."
+        },
+        "voterUids": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "UIDs that have already created or voted on this report (prevents duplicate votes)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last confirmation/update server timestamp."
+        }
+      },
+      "required": [
+        "userId",
+        "reportType",
+        "latitude",
+        "longitude",
+        "speedLimitKmh",
+        "roadName",
+        "confirmCount",
+        "dismissCount",
+        "voterUids",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPlan" },
+      "description": "Per-user plan, one-time 7-day trial start, and server-managed Pro expiry."
+    },
+    "/pro_waitlist/{entryId}": {
+      "schema": { "$ref": "#/entities/ProWaitlistEntry" },
+      "description": "PII-isolated Pro launch waitlist entries scoped by owner UID."
+    },
+    "/users/{userId}/saved_places/{placeId}": {
+      "schema": { "$ref": "#/entities/SavedPlace" },
+      "description": "User-owned saved places (Home, Work, Favorites) scoped by Firebase Auth UID."
+    },
+    "/users/{userId}/recent_searches/{searchId}": {
+      "schema": { "$ref": "#/entities/RecentSearch" },
+      "description": "User-owned recent destination searches scoped by Firebase Auth UID."
+    },
+    "/community_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/CommunityReport" },
+      "description": "Shared community-reported speed cameras and road hazards with single-vote confirmation integrity."
+    }
+  }
+}

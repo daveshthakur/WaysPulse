@@ -1,0 +1,63 @@
+<resources>
+    <string name="app_name">RoadPulse</string>
+
+    <!-- Auth -->
+    <string name="auth_tagline">DARK COCKPIT NAVIGATION</string>
+    <string name="auth_headline">Precision Traffic &amp; Enforcement Radar</string>
+    <string name="auth_subtitle">Sign in with Google to sync Home, Work, Favorites, and recent routes securely across devices.</string>
+    <string name="auth_sign_in_google">Sign in with Google</string>
+    <string name="auth_signing_in">Authenticating…</string>
+    <string name="auth_sign_out">Sign out</string>
+
+    <!-- Diagnostics -->
+    <string name="diag_title">System Diagnostics</string>
+    <string name="diag_subtitle">Verifying live Mapbox &amp; TomTom telemetry pipelines</string>
+    <string name="diag_mapbox_label">Mapbox Token (/tokens/v2)</string>
+    <string name="diag_tomtom_route_label">TomTom Routing (Delhi → Gurugram)</string>
+    <string name="diag_tomtom_tile_label">TomTom Traffic Tile (10/732/439.png)</string>
+    <string name="diag_retry">Re-run Checks</string>
+    <string name="diag_open_map">Launch Cockpit Map</string>
+    <string name="diag_continue_limited">Open Map (Limited Mode)</string>
+    <string name="diag_secrets_hint">Add MAPBOX_TOKEN and TOMTOM_KEY in the AI Studio Secrets panel, then rebuild.</string>
+
+    <!-- Map & Search -->
+    <string name="search_placeholder">Where to? Search places or addresses…</string>
+    <string name="saved_home">Home</string>
+    <string name="saved_work">Work</string>
+    <string name="saved_favorites">Favorites</string>
+    <string name="recent_searches">Recent Searches</string>
+    <string name="set_home">Set Home</string>
+    <string name="set_work">Set Work</string>
+    <string name="save_favorite">Save Favorite</string>
+    <string name="style_map">Map</string>
+    <string name="style_satellite">Satellite</string>
+    <string name="style_terrain">Terrain</string>
+    <string name="recenter_gps">Recenter to GPS</string>
+    <string name="location_permission_rationale">Enable GPS location for live speed, turn-by-turn guidance, and auto-rerouting.</string>
+    <string name="enable_gps">Enable GPS</string>
+
+    <!-- Routing & Traffic -->
+    <string name="traffic_free_flow">Free flow</string>
+    <string name="traffic_slow">Slow</string>
+    <string name="traffic_heavy">Heavy</string>
+    <string name="traffic_blocked">Blocked</string>
+    <string name="start_navigation">Start</string>
+    <string name="end_navigation">End</string>
+    <string name="rerouting_status">Off route — recalculating…</string>
+    <string name="voice_on">Voice guidance on</string>
+    <string name="voice_off">Voice guidance muted</string>
+
+    <!-- Stage 2: Live Traffic, Incidents, WHY & Smart Departure -->
+    <string name="traffic_overlay_toggle">Toggle live traffic flow and incidents</string>
+    <string name="traffic_ahead_title">TRAFFIC AHEAD</string>
+    <string name="incident_focus_map">Center on Incident</string>
+    <string name="why_comparison_title">Why This Route?</string>
+    <string name="departure_planner_title">Smart Departure Planner</string>
+
+    <!-- Offline -->
+    <string name="offline_banner">Offline — Using cached map tiles &amp; last route</string>
+    <string name="offline_maps_title">Offline Map &amp; Route Cache</string>
+    <string name="download_area_cache">Download Current Map Area</string>
+    <string name="load_last_route">Load Cached Last Route</string>
+    <string name="clear_offline_cache">Clear Map Cache</string>
+</resources>
