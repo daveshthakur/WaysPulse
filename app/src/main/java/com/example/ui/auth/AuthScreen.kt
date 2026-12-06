@@ -262,7 +262,7 @@ fun AuthScreen(
                         .border(1.5.dp, PulseCyan.copy(alpha = 0.45f), RoundedCornerShape(24.dp))
                 ) {
                     Image(
-                        painter = painterResource(R.drawable.roadpulse_icon_fg_1796563860475),
+                        painter = painterResource(R.drawable.roadpulse_logo_final_1796571443803),
                         contentDescription = stringResource(R.string.app_name),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()

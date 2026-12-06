@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/roadpulse_icon_fg_1796563860475"
+        android:drawable="@drawable/roadpulse_logo_final_1796571443803"
         android:gravity="center" />
 </layer-list>
