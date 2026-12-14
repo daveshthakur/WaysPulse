@@ -32,6 +32,7 @@ import com.example.data.model.LiveTrafficSegment
 import com.example.data.model.MapStyleOption
 import com.example.data.model.OfflineRegionStatus
 import com.example.data.model.PlaceCategory
+import com.example.data.model.QuickExploreCategory
 import com.example.data.model.RawVectorFlowFeature
 import com.example.data.model.RecentSearch
 import com.example.data.model.RouteOption
@@ -55,7 +56,10 @@ import com.example.service.LocationTracker
 import com.example.service.NavigationProgress
 import com.example.service.OfflineMapTileManager
 import com.example.service.RouteMath
+import com.example.service.VoiceAlertKind
+import com.example.service.VoiceAnnouncement
 import com.example.service.VoiceGuidanceEngine
+import com.example.service.VoiceSpeechRate
 import com.example.ui.theme.CockpitThemeMode
 import com.example.ui.theme.resolveIsDarkCockpit
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -87,8 +91,12 @@ data class CockpitUiState(
     val isSearchSheetOpen: Boolean = false,
     val searchQuery: String = "",
     val isSearching: Boolean = false,
+    val isResolvingPlace: Boolean = false,
+    val activeExploreCategory: QuickExploreCategory? = null,
     val searchResults: List<GeocodingPlace> = emptyList(),
     val searchError: String? = null,
+    val selectedPlacePreview: GeocodingPlace? = null,
+    val placePreviewNonce: Int = 0,
     val savedPlaces: List<SavedPlace> = emptyList(),
     val recentSearches: List<RecentSearch> = emptyList(),
     val placesError: String? = null,
@@ -102,6 +110,8 @@ data class CockpitUiState(
     val isRerouting: Boolean = false,
     val navigationProgress: NavigationProgress? = null,
     val voiceEnabled: Boolean = true,
+    val voiceSpeechRate: VoiceSpeechRate = VoiceSpeechRate.NORMAL,
+    val activeVoiceAnnouncement: VoiceAnnouncement? = null,
 
     // Data freshness (Live, updated Xs ago)
     val lastLiveUpdateEpochMillis: Long = System.currentTimeMillis(),
@@ -218,6 +228,8 @@ class CockpitViewModel(
 
     private var locationJob: Job? = null
     private var searchJob: Job? = null
+    private var resolvePlaceJob: Job? = null
+    private var searchSessionToken: String = java.util.UUID.randomUUID().toString()
     private var autoRefreshJob: Job? = null
     private var incidentFetchJob: Job? = null
     private var viewportDebounceJob: Job? = null
@@ -228,9 +240,11 @@ class CockpitViewModel(
     private var cameraSyncJob: Job? = null
     private var corridorStopsJob: Job? = null
     private var fatigueTimerJob: Job? = null
+    private var voicePillDismissJob: Job? = null
     private var navSessionStartMillis: Long = 0L
     private var fatigueAnchorMillis: Long = 0L
     private val sessionPassedCameraIds = LinkedHashSet<String>()
+    private val spokenTurnStages = LinkedHashSet<String>()
     private var hasReceivedInitialGpsLock = false
     private var lastRerouteEpochMillis = 0L
     private var lastUserMapInteractionMs = System.currentTimeMillis()
@@ -323,6 +337,26 @@ class CockpitViewModel(
             preferencesRepository.voiceEnabled.collect { enabled ->
                 voiceEngine.isEnabled = enabled
                 _uiState.update { it.copy(voiceEnabled = enabled) }
+            }
+        }
+        viewModelScope.launch {
+            preferencesRepository.voiceSpeechRate.collect { rate ->
+                voiceEngine.speechRate = rate
+                _uiState.update { it.copy(voiceSpeechRate = rate) }
+            }
+        }
+        viewModelScope.launch {
+            voiceEngine.activeAnnouncement.collect { announcement ->
+                _uiState.update { it.copy(activeVoiceAnnouncement = announcement) }
+                voicePillDismissJob?.cancel()
+                if (announcement != null) {
+                    voicePillDismissJob = viewModelScope.launch {
+                        delay(4_500L)
+                        if (_uiState.value.activeVoiceAnnouncement?.id == announcement.id) {
+                            voiceEngine.clearActiveAnnouncement()
+                        }
+                    }
+                }
             }
         }
         viewModelScope.launch {
@@ -741,19 +775,38 @@ class CockpitViewModel(
         val nextInst = progress.nextInstruction
         if (nextInst != null && nextInst.message.isNotBlank()) {
             val d = progress.distanceToNextTurnMeters
+            val offset = nextInst.routeOffsetMeters
+            val key1000 = "1000_$offset"
+            val key500 = "500_$offset"
+            val key200 = "200_$offset"
+            val keyNow = "now_$offset"
             when {
-                d in 420..560 -> voiceEngine.speakTurnPrompt(
-                    "500_${nextInst.routeOffsetMeters}",
-                    "In 500 meters, ${nextInst.message}"
-                )
-                d in 110..200 -> voiceEngine.speakTurnPrompt(
-                    "150_${nextInst.routeOffsetMeters}",
-                    "In 150 meters, ${nextInst.message}"
-                )
-                d <= 45 -> voiceEngine.speakTurnPrompt(
-                    "now_${nextInst.routeOffsetMeters}",
-                    nextInst.message
-                )
+                d <= 65 -> {
+                    spokenTurnStages.add(key1000)
+                    spokenTurnStages.add(key500)
+                    spokenTurnStages.add(key200)
+                    if (spokenTurnStages.add(keyNow)) {
+                        voiceEngine.speakTurnPrompt(keyNow, "Now, ${nextInst.message}")
+                    }
+                }
+                d in 90..230 -> {
+                    spokenTurnStages.add(key1000)
+                    spokenTurnStages.add(key500)
+                    if (spokenTurnStages.add(key200)) {
+                        voiceEngine.speakTurnPrompt(key200, "In 200 meters, ${nextInst.message}")
+                    }
+                }
+                d in 320..580 -> {
+                    spokenTurnStages.add(key1000)
+                    if (spokenTurnStages.add(key500)) {
+                        voiceEngine.speakTurnPrompt(key500, "In 500 meters, ${nextInst.message}")
+                    }
+                }
+                d in 780..1150 -> {
+                    if (spokenTurnStages.add(key1000)) {
+                        voiceEngine.speakTurnPrompt(key1000, "In 1 kilometer, ${nextInst.message}")
+                    }
+                }
             }
         }
 
@@ -772,7 +825,7 @@ class CockpitViewModel(
     private fun triggerAutoReroute(currentPos: LatLngPoint, currentRoute: RouteOption) {
         viewModelScope.launch {
             _uiState.update { it.copy(isRerouting = true) }
-            voiceEngine.speakImmediate("Off route. Recalculating.")
+            voiceEngine.speakImmediate("Off route. Recalculating.", VoiceAlertKind.TURN)
             val result = navigationRepository.calculateRoutes(
                 origin = currentPos,
                 destination = currentRoute.destination,
@@ -781,6 +834,7 @@ class CockpitViewModel(
             )
             result.onSuccess { routes ->
                 val primary = routes.first()
+                spokenTurnStages.clear()
                 voiceEngine.resetSession()
                 _uiState.update {
                     it.copy(
@@ -836,22 +890,42 @@ class CockpitViewModel(
     }
 
     fun openSearchSheet() {
+        searchSessionToken = java.util.UUID.randomUUID().toString()
         _uiState.update { it.copy(isSearchSheetOpen = true, searchError = null) }
     }
 
     fun closeSearchSheet() {
-        _uiState.update { it.copy(isSearchSheetOpen = false) }
+        resolvePlaceJob?.cancel()
+        _uiState.update { it.copy(isSearchSheetOpen = false, isResolvingPlace = false) }
+    }
+
+    private fun currentSearchProximity(): LatLngPoint {
+        val bounds = latestVisibleBounds
+        return if (bounds != null) {
+            LatLngPoint(
+                latitude = (bounds.minLat + bounds.maxLat) / 2.0,
+                longitude = (bounds.minLon + bounds.maxLon) / 2.0
+            )
+        } else {
+            _uiState.value.driverLocation?.toLatLng() ?: _uiState.value.mapCenter
+        }
     }
 
     fun onSearchQueryChanged(query: String) {
-        _uiState.update { it.copy(searchQuery = query, searchError = null) }
+        _uiState.update {
+            it.copy(
+                searchQuery = query,
+                activeExploreCategory = null,
+                searchError = null
+            )
+        }
         searchJob?.cancel()
         if (query.trim().length < 2) {
             _uiState.update { it.copy(searchResults = emptyList(), isSearching = false) }
             return
         }
         searchJob = viewModelScope.launch {
-            delay(350L)
+            delay(280L)
             if (!_uiState.value.isOnline) {
                 _uiState.update {
                     it.copy(
@@ -862,8 +936,12 @@ class CockpitViewModel(
                 return@launch
             }
             _uiState.update { it.copy(isSearching = true, searchError = null) }
-            val proximity = _uiState.value.driverLocation?.toLatLng() ?: _uiState.value.mapCenter
-            val result = navigationRepository.searchPlaces(query, proximity)
+            val proximity = currentSearchProximity()
+            val result = navigationRepository.searchPlaces(
+                query = query,
+                proximity = proximity,
+                sessionToken = searchSessionToken
+            )
             result.onSuccess { places ->
                 _uiState.update { it.copy(isSearching = false, searchResults = places) }
             }.onFailure { err ->
@@ -876,6 +954,148 @@ class CockpitViewModel(
                 }
             }
         }
+    }
+
+    fun onSelectExploreCategory(category: QuickExploreCategory) {
+        searchJob?.cancel()
+        if (_uiState.value.activeExploreCategory == category) {
+            _uiState.update {
+                it.copy(
+                    activeExploreCategory = null,
+                    searchResults = emptyList(),
+                    isSearching = false,
+                    searchError = null
+                )
+            }
+            return
+        }
+        if (!_uiState.value.isOnline) {
+            _uiState.update {
+                it.copy(
+                    activeExploreCategory = category,
+                    searchQuery = "",
+                    searchResults = emptyList(),
+                    isSearching = false,
+                    searchError = "Offline — reconnect to explore nearby ${category.label.lowercase()}."
+                )
+            }
+            return
+        }
+        _uiState.update {
+            it.copy(
+                activeExploreCategory = category,
+                searchQuery = "",
+                isSearching = true,
+                searchError = null
+            )
+        }
+        searchJob = viewModelScope.launch {
+            val proximity = currentSearchProximity()
+            val result = navigationRepository.exploreNearbyCategory(
+                category = category,
+                proximity = proximity,
+                sessionToken = searchSessionToken
+            )
+            result.onSuccess { places ->
+                _uiState.update { it.copy(isSearching = false, searchResults = places) }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isSearching = false,
+                        searchResults = emptyList(),
+                        searchError = err.localizedMessage ?: "Unable to load nearby ${category.label.lowercase()}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun selectPlaceForPreview(
+        place: GeocodingPlace,
+        recordSearchQuery: String? = null
+    ) {
+        resolvePlaceJob?.cancel()
+        val refPoint = _uiState.value.driverLocation?.toLatLng() ?: _uiState.value.mapCenter
+
+        fun showResolvedPreview(resolved: GeocodingPlace) {
+            val enriched = if (resolved.distanceMeters == null && resolved.hasCoordinates) {
+                resolved.copy(
+                    distanceMeters = RouteMath.haversineMeters(
+                        refPoint,
+                        LatLngPoint(resolved.latitude, resolved.longitude)
+                    ).toInt()
+                )
+            } else {
+                resolved
+            }
+            searchSessionToken = java.util.UUID.randomUUID().toString()
+            _uiState.update {
+                it.copy(
+                    isSearchSheetOpen = false,
+                    isResolvingPlace = false,
+                    searchError = null,
+                    selectedPlacePreview = enriched,
+                    placePreviewNonce = it.placePreviewNonce + 1,
+                    routeOptions = emptyList(),
+                    selectedRouteIndex = 0,
+                    isNavigating = false,
+                    selectedIncident = null,
+                    selectedEnforcementMarker = null,
+                    corridorStops = emptyList()
+                )
+            }
+            if (!recordSearchQuery.isNullOrBlank() && enriched.hasCoordinates) {
+                viewModelScope.launch {
+                    placesRepository.recordRecentSearch(
+                        userId = currentUserId,
+                        queryText = recordSearchQuery,
+                        placeName = enriched.name,
+                        address = enriched.address,
+                        latitude = enriched.latitude,
+                        longitude = enriched.longitude
+                    )
+                }
+            }
+        }
+
+        if (place.hasCoordinates) {
+            showResolvedPreview(place)
+            return
+        }
+
+        _uiState.update { it.copy(isResolvingPlace = true, searchError = null) }
+        resolvePlaceJob = viewModelScope.launch {
+            val result = navigationRepository.resolvePlaceDetails(
+                place = place,
+                proximity = refPoint,
+                sessionToken = searchSessionToken
+            )
+            result.onSuccess { resolved ->
+                showResolvedPreview(resolved)
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isResolvingPlace = false,
+                        searchError = err.localizedMessage ?: "Could not load exact location for ${place.name}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissPlacePreview() {
+        _uiState.update { it.copy(selectedPlacePreview = null) }
+    }
+
+    fun requestDirectionsToPreviewedPlace() {
+        val place = _uiState.value.selectedPlacePreview ?: return
+        if (!place.hasCoordinates) return
+        selectDestinationAndRoute(
+            name = place.name,
+            address = place.address,
+            destination = LatLngPoint(place.latitude, place.longitude),
+            recordSearchQuery = null
+        )
     }
 
     fun selectDestinationAndRoute(
@@ -914,6 +1134,7 @@ class CockpitViewModel(
                     _uiState.update {
                         it.copy(
                             isRouting = false,
+                            selectedPlacePreview = null,
                             routeOptions = listOf(cached),
                             selectedRouteIndex = 0,
                             cameraFitNonce = it.cameraFitNonce + 1,
@@ -941,6 +1162,7 @@ class CockpitViewModel(
                 _uiState.update {
                     it.copy(
                         isRouting = false,
+                        selectedPlacePreview = null,
                         routeOptions = routes,
                         selectedRouteIndex = 0,
                         cameraFitNonce = it.cameraFitNonce + 1,
@@ -978,16 +1200,57 @@ class CockpitViewModel(
         refreshLiveIncidents()
     }
 
+    fun repeatNextTurnVoicePrompt() {
+        val progress = _uiState.value.navigationProgress ?: return
+        val next = progress.nextInstruction
+        if (next == null || next.message.isBlank()) {
+            val dest = _uiState.value.activeRoute?.destinationName ?: "your destination"
+            voiceEngine.speakTurnPrompt("repeat_${System.currentTimeMillis()}", "Continue toward $dest.", forceRepeat = true)
+            return
+        }
+        val distMeters = progress.distanceToNextTurnMeters
+        val distSpeech = when {
+            distMeters <= 60 -> "Now"
+            distMeters < 1000 -> "In ${(distMeters / 50) * 50} meters"
+            else -> "In ${String.format(java.util.Locale.US, "%.1f", distMeters / 1000.0)} kilometers"
+        }
+        voiceEngine.speakTurnPrompt(
+            dedupeKey = "repeat_${System.currentTimeMillis()}",
+            text = "$distSpeech, ${next.message}",
+            forceRepeat = true
+        )
+    }
+
+    fun setVoiceSpeechRate(rate: VoiceSpeechRate) {
+        voiceEngine.speechRate = rate
+        _uiState.update { it.copy(voiceSpeechRate = rate) }
+        viewModelScope.launch {
+            preferencesRepository.setVoiceSpeechRate(rate)
+        }
+    }
+
+    fun testTurnVoiceAlert() {
+        voiceEngine.playSampleTurnAlert()
+    }
+
+    fun testCameraVoiceAlert() {
+        voiceEngine.playSampleCameraWarning()
+    }
+
     fun startTurnByTurnNavigation() {
         val route = _uiState.value.activeRoute ?: return
         val loc = _uiState.value.driverLocation?.toLatLng() ?: route.origin
         val progress = RouteMath.computeProgress(loc, route)
+        spokenTurnStages.clear()
         voiceEngine.resetSession()
         sessionPassedCameraIds.clear()
         navSessionStartMillis = System.currentTimeMillis()
         fatigueAnchorMillis = navSessionStartMillis
         val firstInstruction = progress.nextInstruction?.message ?: "Proceed to the route"
-        voiceEngine.speakImmediate("Starting navigation to ${route.destinationName}. $firstInstruction")
+        voiceEngine.speakImmediate(
+            "Starting navigation to ${route.destinationName}. $firstInstruction",
+            VoiceAlertKind.TURN
+        )
         _uiState.update {
             it.copy(
                 isNavigating = true,
@@ -1008,6 +1271,7 @@ class CockpitViewModel(
     }
 
     fun stopTurnByTurnNavigation() {
+        spokenTurnStages.clear()
         voiceEngine.resetSession()
         fatigueTimerJob?.cancel()
         _uiState.update {
@@ -1020,6 +1284,7 @@ class CockpitViewModel(
     }
 
     fun clearActiveRoutes() {
+        spokenTurnStages.clear()
         voiceEngine.resetSession()
         departureSweepJob?.cancel()
         departureSliderJob?.cancel()
@@ -1029,6 +1294,7 @@ class CockpitViewModel(
             it.copy(
                 routeOptions = emptyList(),
                 selectedRouteIndex = 0,
+                selectedPlacePreview = null,
                 isNavigating = false,
                 isRerouting = false,
                 navigationProgress = null,
@@ -1828,10 +2094,20 @@ class CockpitViewModel(
             if (state.isNavigating) {
                 sessionPassedCameraIds.add(alert.marker.id)
             }
-            val dedupeKey = "cam_${alert.marker.id}_${alert.stage.name}"
             val limitPhrase = alert.marker.speedLimitKmh?.let { ", speed limit $it" }.orEmpty()
-            val overspeedPhrase = if (alert.isOverspeed) ". Slow down." else ""
-            val spoken = "${alert.marker.type.displayName} ${alert.stage.spokenDistance}$limitPhrase$overspeedPhrase"
+            val dedupeKey = if (alert.isOverspeed) {
+                "cam_${alert.marker.id}_${alert.stage.name}_overspeed"
+            } else {
+                "cam_${alert.marker.id}_${alert.stage.name}"
+            }
+            val spoken = when {
+                alert.isOverspeed ->
+                    "Caution. ${alert.marker.type.displayName} ${alert.stage.spokenDistance}$limitPhrase. You are over the limit, slow down."
+                alert.stage == com.example.data.model.CameraAlertStage.IMMINENT_200M ->
+                    "${alert.marker.type.displayName} in 200 meters$limitPhrase."
+                else ->
+                    "${alert.marker.type.displayName} ${alert.stage.spokenDistance}$limitPhrase."
+            }
             voiceEngine.speakCameraAlert(
                 dedupeKey = dedupeKey,
                 text = spoken,

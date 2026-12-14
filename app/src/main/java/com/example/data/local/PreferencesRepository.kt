@@ -10,6 +10,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.MapStyleOption
 import com.example.data.model.VehicleCostProfile
 import com.example.data.model.VehiclePowertrain
+import com.example.service.VoiceSpeechRate
 import com.example.ui.theme.CockpitThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -20,6 +21,7 @@ class PreferencesRepository(private val context: Context) {
     private val themeModeKey = stringPreferencesKey("theme_mode")
     private val mapStyleKey = stringPreferencesKey("map_style")
     private val voiceEnabledKey = booleanPreferencesKey("voice_enabled")
+    private val voiceSpeechRateKey = stringPreferencesKey("voice_speech_rate")
     private val cameraQuietModeKey = booleanPreferencesKey("camera_quiet_mode")
     private val showCamerasLayerKey = booleanPreferencesKey("show_cameras_layer")
     private val powertrainKey = stringPreferencesKey("vehicle_powertrain")
@@ -40,6 +42,10 @@ class PreferencesRepository(private val context: Context) {
 
     val voiceEnabled: Flow<Boolean> = context.roadPulseDataStore.data.map { prefs ->
         prefs[voiceEnabledKey] ?: true
+    }
+
+    val voiceSpeechRate: Flow<VoiceSpeechRate> = context.roadPulseDataStore.data.map { prefs ->
+        VoiceSpeechRate.fromRaw(prefs[voiceSpeechRateKey])
     }
 
     val cameraQuietMode: Flow<Boolean> = context.roadPulseDataStore.data.map { prefs ->
@@ -71,6 +77,10 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setVoiceEnabled(enabled: Boolean) {
         context.roadPulseDataStore.edit { it[voiceEnabledKey] = enabled }
+    }
+
+    suspend fun setVoiceSpeechRate(rate: VoiceSpeechRate) {
+        context.roadPulseDataStore.edit { it[voiceSpeechRateKey] = rate.name }
     }
 
     suspend fun setCameraQuietMode(enabled: Boolean) {

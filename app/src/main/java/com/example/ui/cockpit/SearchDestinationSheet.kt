@@ -29,7 +29,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material.icons.rounded.LocationSearching
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Work
@@ -37,6 +37,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -54,8 +55,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.GeocodingPlace
-import com.example.data.model.LatLngPoint
 import com.example.data.model.PlaceCategory
+import com.example.data.model.PlaceKind
+import com.example.data.model.PlaceSearchProvider
+import com.example.data.model.QuickExploreCategory
 import com.example.data.model.RecentSearch
 import com.example.data.model.SavedPlace
 import com.example.ui.theme.PulseCyan
@@ -66,12 +69,15 @@ import com.example.ui.theme.TrafficSlow
 fun SearchDestinationSheet(
     query: String,
     isSearching: Boolean,
+    isResolvingPlace: Boolean,
+    activeExploreCategory: QuickExploreCategory?,
     searchResults: List<GeocodingPlace>,
     searchError: String?,
     savedPlaces: List<SavedPlace>,
     recentSearches: List<RecentSearch>,
     onQueryChange: (String) -> Unit,
-    onSelectDestination: (name: String, address: String, point: LatLngPoint, recordQuery: String?) -> Unit,
+    onSelectExploreCategory: (QuickExploreCategory) -> Unit,
+    onSelectPlaceForPreview: (place: GeocodingPlace, recordQuery: String?) -> Unit,
     onSavePlace: (label: String, address: String, category: PlaceCategory, lat: Double, lng: Double) -> Unit,
     onDeleteSavedPlace: (String) -> Unit,
     onDeleteRecentSearch: (String) -> Unit,
@@ -115,7 +121,7 @@ fun SearchDestinationSheet(
                     onValueChange = onQueryChange,
                     placeholder = {
                         Text(
-                            text = stringResource(R.string.search_placeholder),
+                            text = "Search companies, malls, streets, buildings…",
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -135,7 +141,7 @@ fun SearchDestinationSheet(
                                 strokeWidth = 2.dp,
                                 color = PulseCyan
                             )
-                        } else if (query.isNotEmpty()) {
+                        } else if (query.isNotEmpty() || activeExploreCategory != null) {
                             IconButton(onClick = { onQueryChange("") }) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
@@ -157,7 +163,57 @@ fun SearchDestinationSheet(
                 )
             }
 
-            // Saved Places horizontal rail (Home, Work, Favorites from Firestore)
+            if (isResolvingPlace) {
+                LinearProgressIndicator(
+                    color = PulseCyan,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            // Quick Explore Category Chips (Malls, Offices, Hospitals, Metro, Fuel, Food, Parking)
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(QuickExploreCategory.entries, key = { it.name }) { category ->
+                    val isSelected = activeExploreCategory == category
+                    val tint = placeKindTint(category.placeKind)
+                    Surface(
+                        color = if (isSelected) tint.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier
+                            .border(
+                                width = if (isSelected) 1.5.dp else 1.dp,
+                                color = if (isSelected) tint else MaterialTheme.colorScheme.outline.copy(alpha = 0.7f),
+                                shape = RoundedCornerShape(999.dp)
+                            )
+                            .clickable { onSelectExploreCategory(category) }
+                            .testTag("explore_category_${category.name.lowercase()}")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = placeKindIcon(category.placeKind),
+                                contentDescription = null,
+                                tint = tint,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = category.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (isSelected) tint else MaterialTheme.colorScheme.onSurface,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Saved Places horizontal rail (Home, Work, Favorites)
             if (savedPlaces.isNotEmpty()) {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
@@ -181,10 +237,18 @@ fun SearchDestinationSheet(
                             modifier = Modifier
                                 .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
                                 .clickable {
-                                    onSelectDestination(
-                                        place.label,
-                                        place.address,
-                                        LatLngPoint(place.latitude, place.longitude),
+                                    onSelectPlaceForPreview(
+                                        GeocodingPlace(
+                                            id = "saved_${place.id}",
+                                            name = place.label,
+                                            address = place.address,
+                                            latitude = place.latitude,
+                                            longitude = place.longitude,
+                                            categoryLabel = cat.name.lowercase().replaceFirstChar { it.uppercase() },
+                                            placeKind = if (cat == PlaceCategory.WORK) PlaceKind.COMPANY else PlaceKind.ADDRESS,
+                                            provider = PlaceSearchProvider.SAVED,
+                                            hasCoordinates = true
+                                        ),
                                         null
                                     )
                                 }
@@ -224,46 +288,88 @@ fun SearchDestinationSheet(
                 )
             }
 
+            val isShowingActiveQuery = query.trim().length >= 2 || activeExploreCategory != null
+
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Live Mapbox Geocoding Autocomplete Results
+                // Live Hybrid POI & Address Results (TomTom POI + Mapbox Search Box)
                 if (searchResults.isNotEmpty()) {
                     item {
+                        val headerText = if (activeExploreCategory != null) {
+                            "NEARBY ${activeExploreCategory.label.uppercase()} (${searchResults.size})"
+                        } else {
+                            "PLACES, BUILDINGS & STREETS (${searchResults.size})"
+                        }
                         Text(
-                            text = "MAPBOX SEARCH RESULTS",
+                            text = headerText,
                             style = MaterialTheme.typography.labelSmall,
                             color = PulseCyan,
+                            fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(vertical = 4.dp)
                         )
                     }
                     items(searchResults, key = { it.id }) { place ->
                         GeocodingResultRow(
                             place = place,
-                            onRouteClick = {
-                                onSelectDestination(
-                                    place.name,
-                                    place.address,
-                                    LatLngPoint(place.latitude, place.longitude),
-                                    query
-                                )
+                            enabled = !isResolvingPlace,
+                            onPlaceClick = {
+                                val recordText = query.trim().takeIf { it.length >= 2 }
+                                    ?: activeExploreCategory?.label
+                                onSelectPlaceForPreview(place, recordText)
                             },
                             onSaveAs = { category ->
-                                val label = when (category) {
-                                    PlaceCategory.HOME -> "Home"
-                                    PlaceCategory.WORK -> "Work"
-                                    PlaceCategory.FAVORITE -> place.name
+                                if (place.hasCoordinates) {
+                                    val label = when (category) {
+                                        PlaceCategory.HOME -> "Home"
+                                        PlaceCategory.WORK -> "Work"
+                                        PlaceCategory.FAVORITE -> place.name
+                                    }
+                                    onSavePlace(label, place.address, category, place.latitude, place.longitude)
+                                } else {
+                                    // Open preview first so coordinates resolve cleanly before saving
+                                    onSelectPlaceForPreview(place, query.trim().takeIf { it.length >= 2 })
                                 }
-                                onSavePlace(label, place.address, category, place.latitude, place.longitude)
                             }
                         )
                     }
+                } else if (isShowingActiveQuery && !isSearching && searchError == null) {
+                    item {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(20.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.LocationSearching,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                                Text(
+                                    text = "No matching places found",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Try including the locality or city name (e.g., DLF Cyber City Gurugram, Select Citywalk Saket, Sector 62 Noida).",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
                 }
 
-                // Recent Searches from Firestore
-                if (query.trim().length < 2) {
+                // Recent Searches
+                if (!isShowingActiveQuery) {
                     item {
                         Text(
                             text = stringResource(R.string.recent_searches).uppercase(),
@@ -296,7 +402,7 @@ fun SearchDestinationSheet(
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "Search any address or landmark (e.g., Cyber Hub Gurugram, India Gate, IGI Airport) to route with live TomTom traffic.",
+                                        text = "Search any company, mall, building, metro station, or street—or tap a category chip above to inspect places on the map.",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -311,10 +417,18 @@ fun SearchDestinationSheet(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
-                                        onSelectDestination(
-                                            recent.placeName,
-                                            recent.address,
-                                            LatLngPoint(recent.latitude, recent.longitude),
+                                        onSelectPlaceForPreview(
+                                            GeocodingPlace(
+                                                id = "recent_${recent.id}",
+                                                name = recent.placeName,
+                                                address = recent.address,
+                                                latitude = recent.latitude,
+                                                longitude = recent.longitude,
+                                                categoryLabel = "Recent Search",
+                                                placeKind = PlaceKind.ADDRESS,
+                                                provider = PlaceSearchProvider.RECENT,
+                                                hasCoordinates = true
+                                            ),
                                             recent.queryText
                                         )
                                     }
@@ -378,46 +492,99 @@ fun SearchDestinationSheet(
 @Composable
 private fun GeocodingResultRow(
     place: GeocodingPlace,
-    onRouteClick: () -> Unit,
+    enabled: Boolean,
+    onPlaceClick: () -> Unit,
     onSaveAs: (PlaceCategory) -> Unit
 ) {
+    val tint = placeKindTint(place.placeKind)
+    val icon = placeKindIcon(place.placeKind)
+    val categoryText = place.categoryLabel.ifBlank { place.placeKind.defaultLabel }
+    val distanceText = formatPlaceDistance(place.distanceMeters)
+
     Surface(
         color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier
             .fillMaxWidth()
             .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+            .testTag("search_result_${place.id}")
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(onClick = onRouteClick),
-                verticalAlignment = Alignment.CenterVertically,
+                    .clickable(enabled = enabled, onClick = onPlaceClick),
+                verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(PulseCyan.copy(alpha = 0.14f)),
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(tint.copy(alpha = 0.15f))
+                        .border(1.dp, tint.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Place,
-                        contentDescription = null,
-                        tint = PulseCyan,
+                        imageVector = icon,
+                        contentDescription = categoryText,
+                        tint = tint,
                         modifier = Modifier.size(20.dp)
                     )
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = place.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = place.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (distanceText != null) {
+                            Text(
+                                text = distanceText,
+                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                color = tint,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(start = 8.dp)
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Surface(
+                            color = tint.copy(alpha = 0.13f),
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = categoryText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = tint,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                        Text(
+                            text = place.provider.badge,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                        )
+                    }
+
                     Text(
                         text = place.address,
                         style = MaterialTheme.typography.bodyMedium,

@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <!-- Primary SEO (aligned with src/config/brand.ts) -->
+    <title>RoadPulse: Live Traffic, Speed Camera Alerts and Navigation</title>
+    <meta
+      name="description"
+      content="RoadPulse delivers live traffic categories, speed camera alerts, smart route comparison, and long-trip mode so every drive stays faster, safer, and informed."
+    />
+    <!-- TODO: Replace https://YOUR-DOMAIN with your production domain -->
+    <link rel="canonical" href="https://YOUR-DOMAIN/" />
+
+    <!-- Favicons, Apple Touch Icon & Theme Color -->
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="theme-color" content="#0B1220" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+
+    <!-- Open Graph (TODO: Replace https://YOUR-DOMAIN with your production domain) -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="RoadPulse" />
+    <meta property="og:title" content="RoadPulse: Live Traffic, Speed Camera Alerts and Navigation" />
+    <meta
+      property="og:description"
+      content="RoadPulse delivers live traffic categories, speed camera alerts, smart route comparison, and long-trip mode so every drive stays faster, safer, and informed."
+    />
+    <meta property="og:url" content="https://YOUR-DOMAIN/" />
+    <meta property="og:image" content="https://YOUR-DOMAIN/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="RoadPulse logo — Live traffic and speed camera alerts for every drive" />
+
+    <!-- Twitter Card (TODO: Replace https://YOUR-DOMAIN with your production domain) -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="RoadPulse: Live Traffic, Speed Camera Alerts and Navigation" />
+    <meta
+      name="twitter:description"
+      content="RoadPulse delivers live traffic categories, speed camera alerts, smart route comparison, and long-trip mode so every drive stays faster, safer, and informed."
+    />
+    <meta name="twitter:image" content="https://YOUR-DOMAIN/og-image.png" />
+    <meta name="twitter:image:alt" content="RoadPulse logo — Live traffic and speed camera alerts for every drive" />
+
+    <!-- Structured Data (JSON-LD): SoftwareApplication with free tier, no fabricated ratings -->
+    <!-- TODO: Replace https://YOUR-DOMAIN with your production domain -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "RoadPulse",
+        "description": "RoadPulse delivers live traffic categories, speed camera alerts, smart route comparison, and long-trip mode so every drive stays faster, safer, and informed.",
+        "applicationCategory": "TravelApplication",
+        "operatingSystem": "Web, Android, iOS",
+        "url": "https://YOUR-DOMAIN/",
+        "image": "https://YOUR-DOMAIN/og-image.png",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD",
+          "description": "Free tier with live traffic categories, map search, and turn-by-turn navigation."
+        }
+      }
+    </script>
+
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0b1220;
+        --surface: #121c30;
+        --border: #23324d;
+        --text: #f3f7ff;
+        --muted: #a6b7d4;
+        --accent: #22d3ee;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+      }
+      #splash {
+        position: fixed;
+        inset: 0;
+        background: #0b1220;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+        z-index: 999;
+        transition: opacity 0.35s ease;
+      }
+      #splash.hidden {
+        opacity: 0;
+        pointer-events: none;
+      }
+      #splash img {
+        width: min(260px, 70vw);
+        height: auto;
+        animation: splashFade 0.55s ease forwards;
+      }
+      @keyframes splashFade {
+        from { opacity: 0; transform: scale(0.96); }
+        to { opacity: 1; transform: scale(1); }
+      }
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 16px 24px;
+        border-bottom: 1px solid var(--border);
+      }
+      .brand-logo {
+        height: 36px;
+        width: auto;
+      }
+      main {
+        max-width: 720px;
+        margin: 48px auto;
+        padding: 0 24px;
+      }
+      h1 {
+        font-size: clamp(1.75rem, 4vw, 2.5rem);
+        margin: 0 0 12px;
+      }
+      p {
+        color: var(--muted);
+        line-height: 1.6;
+      }
+      .card {
+        margin-top: 24px;
+        padding: 20px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+      }
+      .install-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        background: var(--accent);
+        color: #0b1220;
+        border: none;
+        border-radius: 12px;
+        padding: 12px 18px;
+        font-weight: 700;
+        font-size: 0.95rem;
+        cursor: pointer;
+      }
+      .install-note {
+        margin-top: 12px;
+        font-size: 0.9rem;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="splash" aria-hidden="true">
+      <img src="/roadpulse-logo-dark.png" alt="RoadPulse logo" />
+    </div>
+
+    <header>
+      <img class="brand-logo" src="/roadpulse-logo-dark.png" alt="RoadPulse logo" />
+      <button id="install-app-btn" class="install-btn" type="button" hidden>
+        Install app
+      </button>
+    </header>
+
+    <main>
+      <h1>RoadPulse</h1>
+      <p>
+        Live traffic and speed camera alerts for every drive. Explore real-time Free, Moderate,
+        Heavy, and Standstill traffic categories, compare faster routes with voice-guided
+        turn-by-turn navigation, and stay ahead on long trips with speed camera warnings and rest
+        stop planning.
+      </p>
+
+      <section class="card" aria-label="Install RoadPulse">
+        <p id="install-instructions" class="install-note">
+          Install RoadPulse to your home screen for fast dark-cockpit access on every drive.
+        </p>
+      </section>
+    </main>
+
+    <script>
+      // Skip loading splash on quick reloads within the same session
+      (function handleSplash() {
+        const splash = document.getElementById('splash');
+        if (!splash) return;
+        if (sessionStorage.getItem('roadpulse_splash_shown') === '1') {
+          splash.remove();
+          return;
+        }
+        sessionStorage.setItem('roadpulse_splash_shown', '1');
+        window.setTimeout(() => {
+          splash.classList.add('hidden');
+          window.setTimeout(() => splash.remove(), 400);
+        }, 1100);
+      })();
+
+      // Register app-shell service worker for PWA installability
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('/sw.js').catch(() => {});
+        });
+      }
+
+      // PWA Install prompt (beforeinstallprompt + iPhone Safari instructions)
+      let deferredPrompt = null;
+      const installBtn = document.getElementById('install-app-btn');
+      const installNote = document.getElementById('install-instructions');
+      const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+      const isStandalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+
+      if (isIos && !isStandalone && installNote) {
+        installNote.textContent =
+          'On iPhone or iPad: tap the Share button in Safari, then choose "Add to Home Screen" to install RoadPulse.';
+      }
+
+      window.addEventListener('beforeinstallprompt', (event) => {
+        event.preventDefault();
+        deferredPrompt = event;
+        if (installBtn) {
+          installBtn.hidden = false;
+        }
+      });
+
+      if (installBtn) {
+        installBtn.addEventListener('click', async () => {
+          if (!deferredPrompt) return;
+          deferredPrompt.prompt();
+          await deferredPrompt.userChoice;
+          deferredPrompt = null;
+          installBtn.hidden = true;
+        });
+      }
+    </script>
+  </body>
+</html>

@@ -84,12 +84,52 @@ data class RouteOption(
     val fromOfflineCache: Boolean = false
 )
 
+enum class PlaceKind(val defaultLabel: String) {
+    COMPANY("Company / Office"),
+    MALL("Mall & Shopping"),
+    HOSPITAL("Hospital & Health"),
+    TRANSIT("Metro & Transit"),
+    FOOD("Dining & Cafe"),
+    FUEL("Fuel & EV"),
+    PARKING("Parking"),
+    LANDMARK("Landmark"),
+    ADDRESS("Street / Address")
+}
+
+enum class PlaceSearchProvider(val badge: String) {
+    TOMTOM_POI("TomTom POI"),
+    MAPBOX_SEARCHBOX("Mapbox Search"),
+    SAVED("Saved"),
+    RECENT("Recent")
+}
+
+enum class QuickExploreCategory(
+    val label: String,
+    val queryTerm: String,
+    val placeKind: PlaceKind
+) {
+    MALLS("Malls", "shopping mall", PlaceKind.MALL),
+    OFFICES("Offices", "company office tech park", PlaceKind.COMPANY),
+    HOSPITALS("Hospitals", "hospital", PlaceKind.HOSPITAL),
+    METRO("Metro", "metro station", PlaceKind.TRANSIT),
+    FUEL("Fuel & EV", "petrol pump charging station", PlaceKind.FUEL),
+    FOOD("Food", "restaurant cafe", PlaceKind.FOOD),
+    PARKING("Parking", "parking", PlaceKind.PARKING)
+}
+
 data class GeocodingPlace(
     val id: String,
     val name: String,
     val address: String,
     val latitude: Double,
-    val longitude: Double
+    val longitude: Double,
+    val categoryLabel: String = "",
+    val placeKind: PlaceKind = PlaceKind.ADDRESS,
+    val distanceMeters: Int? = null,
+    val phoneNumber: String? = null,
+    val provider: PlaceSearchProvider = PlaceSearchProvider.TOMTOM_POI,
+    val mapboxRetrieveId: String? = null,
+    val hasCoordinates: Boolean = true
 )
 
 data class DriverLocation(

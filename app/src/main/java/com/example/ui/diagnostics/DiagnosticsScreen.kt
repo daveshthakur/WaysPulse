@@ -1,5 +1,6 @@
 package com.example.ui.diagnostics
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -42,12 +43,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.data.config.BrandConfig
 import com.example.data.model.DiagnosticCheckItem
 import com.example.data.model.DiagnosticStatus
 import com.example.ui.theme.CockpitBase
@@ -101,20 +105,20 @@ fun DiagnosticsScreen(
                         modifier = Modifier
                             .size(44.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(PulseCyan.copy(alpha = 0.14f))
-                            .border(1.dp, PulseCyan.copy(alpha = 0.4f), RoundedCornerShape(12.dp)),
+                            .background(Color(0xFF0B1220))
+                            .border(1.dp, PulseCyan.copy(alpha = 0.45f), RoundedCornerShape(12.dp)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Sensors,
-                            contentDescription = null,
-                            tint = PulseCyan,
-                            modifier = Modifier.size(24.dp)
+                        Image(
+                            painter = painterResource(R.drawable.roadpulse_icon_dark),
+                            contentDescription = BrandConfig.LOGO_CONTENT_DESCRIPTION,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(44.dp)
                         )
                     }
                     Column {
                         Text(
-                            text = "ROADPULSE PRE-FLIGHT",
+                            text = "${BrandConfig.APP_NAME.uppercase()} PRE-FLIGHT",
                             style = TabularLabelStyle,
                             color = PulseCyan
                         )

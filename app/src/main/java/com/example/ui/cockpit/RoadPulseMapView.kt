@@ -21,6 +21,7 @@ import com.example.data.config.TrafficCategory
 import com.example.data.config.TrafficCategoryConfig
 import com.example.data.model.DriverLocation
 import com.example.data.model.EnforcementMarker
+import com.example.data.model.GeocodingPlace
 import com.example.data.model.HighwayCorridorStop
 import com.example.data.model.LatLngPoint
 import com.example.data.model.LiveTrafficSegment
@@ -86,6 +87,10 @@ private const val LAYER_CORRIDOR_STOPS = "roadpulse-corridor-stops-layer"
 private const val SOURCE_MARKERS = "roadpulse-markers-src"
 private const val LAYER_DEST_HALO = "roadpulse-dest-halo-layer"
 private const val LAYER_DEST_PIN = "roadpulse-dest-pin-layer"
+private const val SOURCE_SELECTED_PLACE = "roadpulse-selected-place-src"
+private const val LAYER_SELECTED_PLACE_HALO = "roadpulse-selected-place-halo-layer"
+private const val LAYER_SELECTED_PLACE_RING = "roadpulse-selected-place-ring-layer"
+private const val LAYER_SELECTED_PLACE_PIN = "roadpulse-selected-place-pin-layer"
 private const val SOURCE_USER_LOC = "roadpulse-user-loc-src"
 private const val LAYER_USER_HALO = "roadpulse-user-halo-layer"
 private const val LAYER_USER_DOT = "roadpulse-user-dot-layer"
@@ -113,6 +118,8 @@ fun RoadPulseMapView(
     enforcementMarkers: List<EnforcementMarker>,
     selectedCameraId: String?,
     corridorStops: List<HighwayCorridorStop> = emptyList(),
+    selectedPlacePreview: GeocodingPlace? = null,
+    placePreviewNonce: Int = 0,
     isNavigating: Boolean,
     onRouteTapped: (Int) -> Unit,
     onIncidentTapped: (String) -> Unit,
@@ -138,6 +145,7 @@ fun RoadPulseMapView(
     val latestEnforcementMarkers by rememberUpdatedState(enforcementMarkers)
     val latestSelectedCameraId by rememberUpdatedState(selectedCameraId)
     val latestCorridorStops by rememberUpdatedState(corridorStops)
+    val latestSelectedPlacePreview by rememberUpdatedState(selectedPlacePreview)
 
     val mapView = remember {
         MapView(context).apply {
@@ -185,10 +193,15 @@ fun RoadPulseMapView(
         }
     }
 
-    // Reload style whenever Map/Satellite/Terrain or Dark/Day changes
-    LaunchedEffect(mapLibreMap, mapStyleOption, isDarkCockpit) {
+    // Reload style whenever Map/Satellite/Terrain, Dark/Day, or Browse-vs-Driving detail mode changes
+    val isDetailedBrowseMode = !isNavigating
+    LaunchedEffect(mapLibreMap, mapStyleOption, isDarkCockpit, isDetailedBrowseMode) {
         val map = mapLibreMap ?: return@LaunchedEffect
-        val json = MapStyleFactory.buildStyleJson(mapStyleOption, isDarkCockpit)
+        val json = MapStyleFactory.buildStyleJson(
+            styleOption = mapStyleOption,
+            isDarkCockpit = isDarkCockpit,
+            isDetailedBrowseMode = isDetailedBrowseMode
+        )
         map.setStyle(Style.Builder().fromJson(json)) { style ->
             ensureOverlayLayers(style, latestShowTraffic, latestSelectedCategory, latestShowCameras)
             updateRouteSources(style, latestRoutes, latestSelectedIdx)
@@ -196,6 +209,7 @@ fun RoadPulseMapView(
             updateCameraSource(style, latestEnforcementMarkers, latestSelectedCameraId, latestShowCameras)
             updateCorridorStopsSource(style, latestCorridorStops)
             updateHighlightSegmentSource(style, latestHighlightedSegment)
+            updateSelectedPlaceSource(style, latestSelectedPlacePreview)
             updateUserLocationSource(style, latestDriverLoc)
             styleReadyVersion++
         }
@@ -257,6 +271,27 @@ fun RoadPulseMapView(
         val style = mapLibreMap?.style ?: return@LaunchedEffect
         if (!style.isFullyLoaded) return@LaunchedEffect
         updateCorridorStopsSource(style, corridorStops)
+    }
+
+    // Update Selected Place Preview Pin & fly smoothly to building/street zoom 16.5
+    LaunchedEffect(mapLibreMap, styleReadyVersion, selectedPlacePreview) {
+        val style = mapLibreMap?.style ?: return@LaunchedEffect
+        if (!style.isFullyLoaded) return@LaunchedEffect
+        updateSelectedPlaceSource(style, selectedPlacePreview)
+    }
+
+    LaunchedEffect(mapLibreMap, placePreviewNonce) {
+        if (placePreviewNonce == 0) return@LaunchedEffect
+        val map = mapLibreMap ?: return@LaunchedEffect
+        val place = selectedPlacePreview ?: return@LaunchedEffect
+        if (!place.hasCoordinates) return@LaunchedEffect
+        val pos = CameraPosition.Builder()
+            .target(LatLng(place.latitude, place.longitude))
+            .zoom(16.5)
+            .tilt(0.0)
+            .bearing(0.0)
+            .build()
+        map.animateCamera(CameraUpdateFactory.newCameraPosition(pos), 700)
     }
 
     // Update highlighted traffic stretch & smoothly animate camera to it
@@ -507,6 +542,9 @@ private fun ensureOverlayLayers(
     if (style.getSource(SOURCE_MARKERS) == null) {
         style.addSource(GeoJsonSource(SOURCE_MARKERS, emptyFeatureCollection()))
     }
+    if (style.getSource(SOURCE_SELECTED_PLACE) == null) {
+        style.addSource(GeoJsonSource(SOURCE_SELECTED_PLACE, emptyFeatureCollection()))
+    }
     if (style.getSource(SOURCE_USER_LOC) == null) {
         style.addSource(GeoJsonSource(SOURCE_USER_LOC, emptyFeatureCollection()))
     }
@@ -669,6 +707,38 @@ private fun ensureOverlayLayers(
                 PropertyFactory.circleRadius(7.5f),
                 PropertyFactory.circleColor(AndroidColor.parseColor("#FF3D57")),
                 PropertyFactory.circleStrokeWidth(2.5f),
+                PropertyFactory.circleStrokeColor(AndroidColor.WHITE)
+            )
+        )
+    }
+
+    // 6b. Selected Place Preview Pin (high-visibility cyan/emerald pin when inspecting a searched place)
+    if (style.getLayer(LAYER_SELECTED_PLACE_HALO) == null) {
+        style.addLayer(
+            CircleLayer(LAYER_SELECTED_PLACE_HALO, SOURCE_SELECTED_PLACE).withProperties(
+                PropertyFactory.circleRadius(24f),
+                PropertyFactory.circleColor(AndroidColor.parseColor("#00E5FF")),
+                PropertyFactory.circleOpacity(0.22f)
+            )
+        )
+    }
+    if (style.getLayer(LAYER_SELECTED_PLACE_RING) == null) {
+        style.addLayer(
+            CircleLayer(LAYER_SELECTED_PLACE_RING, SOURCE_SELECTED_PLACE).withProperties(
+                PropertyFactory.circleRadius(13f),
+                PropertyFactory.circleColor(AndroidColor.parseColor("#00E676")),
+                PropertyFactory.circleOpacity(0.35f),
+                PropertyFactory.circleStrokeWidth(2f),
+                PropertyFactory.circleStrokeColor(AndroidColor.parseColor("#00E5FF"))
+            )
+        )
+    }
+    if (style.getLayer(LAYER_SELECTED_PLACE_PIN) == null) {
+        style.addLayer(
+            CircleLayer(LAYER_SELECTED_PLACE_PIN, SOURCE_SELECTED_PLACE).withProperties(
+                PropertyFactory.circleRadius(8.5f),
+                PropertyFactory.circleColor(AndroidColor.parseColor("#00E5FF")),
+                PropertyFactory.circleStrokeWidth(3f),
                 PropertyFactory.circleStrokeColor(AndroidColor.WHITE)
             )
         )
@@ -1137,6 +1207,31 @@ private fun updateRouteSources(
         JSONObject().apply {
             put("type", "FeatureCollection")
             put("features", markerFeatures)
+        }.toString()
+    )
+}
+
+private fun updateSelectedPlaceSource(style: Style, place: GeocodingPlace?) {
+    val features = JSONArray()
+    if (place != null && place.hasCoordinates) {
+        features.put(
+            JSONObject().apply {
+                put("type", "Feature")
+                put("properties", JSONObject().put("name", place.name))
+                put(
+                    "geometry",
+                    JSONObject().apply {
+                        put("type", "Point")
+                        put("coordinates", JSONArray().put(place.longitude).put(place.latitude))
+                    }
+                )
+            }
+        )
+    }
+    (style.getSource(SOURCE_SELECTED_PLACE) as? GeoJsonSource)?.setGeoJson(
+        JSONObject().apply {
+            put("type", "FeatureCollection")
+            put("features", features)
         }.toString()
     )
 }

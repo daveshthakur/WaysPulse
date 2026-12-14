@@ -20,32 +20,75 @@ import kotlin.math.cos
 
 object MapStyleFactory {
     /**
-     * Builds a MapLibre GL style JSON backed by Mapbox Styles API v1 raster tiles
-     * when MAPBOX_TOKEN is configured, giving full Dark/Day Navigation, Satellite,
-     * and Outdoors Terrain map layers plus GPU-accelerated vector route overlays.
+     * Builds a MapLibre GL style JSON that automatically adapts between:
+     * - Rich Browse Mode (not navigating): TomTom Map Display API v1 basic/night & basic/main
+     *   high-DPI tiles showing building footprints, malls, companies, transit, and rich POI labels
+     *   (falling back to Mapbox streets-v12/dark-v11 if only Mapbox is configured).
+     * - Clean Driving Mode (active turn-by-turn): Mapbox Navigation Night/Day decluttered driving
+     *   styles so live traffic, maneuvers, and speed cameras stand out cleanly.
      */
-    fun buildStyleJson(styleOption: MapStyleOption, isDarkCockpit: Boolean): String {
-        val token = ApiKeys.mapboxToken
-        val tileUrl = if (ApiKeys.isMapboxConfigured()) {
-            val mapboxStyleId = when (styleOption) {
-                MapStyleOption.MAP -> if (isDarkCockpit) "mapbox/navigation-night-v1" else "mapbox/navigation-day-v1"
-                MapStyleOption.SATELLITE -> "mapbox/satellite-streets-v12"
-                MapStyleOption.TERRAIN -> "mapbox/outdoors-v12"
+    fun buildStyleJson(
+        styleOption: MapStyleOption,
+        isDarkCockpit: Boolean,
+        isDetailedBrowseMode: Boolean = true
+    ): String {
+        val mapboxToken = ApiKeys.mapboxToken
+        val tomtomKey = ApiKeys.tomtomKey
+        val hasMapbox = ApiKeys.isMapboxConfigured()
+        val hasTomTom = ApiKeys.isTomTomConfigured()
+
+        val tileUrl = when (styleOption) {
+            MapStyleOption.MAP -> {
+                if (isDetailedBrowseMode) {
+                    when {
+                        hasTomTom -> {
+                            val variant = if (isDarkCockpit) "night" else "main"
+                            "https://api.tomtom.com/map/1/tile/basic/$variant/{z}/{x}/{y}.png?key=$tomtomKey&tileSize=512"
+                        }
+                        hasMapbox -> {
+                            val styleId = if (isDarkCockpit) "mapbox/dark-v11" else "mapbox/streets-v12"
+                            "https://api.mapbox.com/styles/v1/$styleId/tiles/256/{z}/{x}/{y}@2x?access_token=$mapboxToken"
+                        }
+                        else -> fallbackCartoTileUrl(isDarkCockpit)
+                    }
+                } else {
+                    when {
+                        hasMapbox -> {
+                            val styleId = if (isDarkCockpit) "mapbox/navigation-night-v1" else "mapbox/navigation-day-v1"
+                            "https://api.mapbox.com/styles/v1/$styleId/tiles/256/{z}/{x}/{y}@2x?access_token=$mapboxToken"
+                        }
+                        hasTomTom -> {
+                            val variant = if (isDarkCockpit) "night" else "main"
+                            "https://api.tomtom.com/map/1/tile/basic/$variant/{z}/{x}/{y}.png?key=$tomtomKey&tileSize=512"
+                        }
+                        else -> fallbackCartoTileUrl(isDarkCockpit)
+                    }
+                }
             }
-            "https://api.mapbox.com/styles/v1/$mapboxStyleId/tiles/256/{z}/{x}/{y}@2x?access_token=$token"
-        } else {
-            // Unauthenticated fallback tile source when user opens in Limited Mode before setting MAPBOX_TOKEN
-            if (isDarkCockpit) {
-                "https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png"
-            } else {
-                "https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png"
+            MapStyleOption.SATELLITE -> {
+                if (hasMapbox) {
+                    "https://api.mapbox.com/styles/v1/mapbox/satellite-streets-v12/tiles/256/{z}/{x}/{y}@2x?access_token=$mapboxToken"
+                } else if (hasTomTom) {
+                    "https://api.tomtom.com/map/1/tile/basic/night/{z}/{x}/{y}.png?key=$tomtomKey&tileSize=512"
+                } else {
+                    fallbackCartoTileUrl(isDarkCockpit)
+                }
+            }
+            MapStyleOption.TERRAIN -> {
+                if (hasMapbox) {
+                    "https://api.mapbox.com/styles/v1/mapbox/outdoors-v12/tiles/256/{z}/{x}/{y}@2x?access_token=$mapboxToken"
+                } else if (hasTomTom) {
+                    "https://api.tomtom.com/map/1/tile/basic/main/{z}/{x}/{y}.png?key=$tomtomKey&tileSize=512"
+                } else {
+                    fallbackCartoTileUrl(isDarkCockpit)
+                }
             }
         }
         val bgColor = if (isDarkCockpit) "#0B1120" else "#E8EEF6"
         return """
             {
               "version": 8,
-              "name": "RoadPulse-${styleOption.name}-${if (isDarkCockpit) "Night" else "Day"}",
+              "name": "RoadPulse-${styleOption.name}-${if (isDarkCockpit) "Night" else "Day"}-${if (isDetailedBrowseMode) "Browse" else "Drive"}",
               "sources": {
                 "roadpulse-basemap": {
                   "type": "raster",
@@ -71,6 +114,13 @@ object MapStyleFactory {
             }
         """.trimIndent()
     }
+
+    private fun fallbackCartoTileUrl(isDarkCockpit: Boolean): String =
+        if (isDarkCockpit) {
+            "https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png"
+        } else {
+            "https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png"
+        }
 }
 
 class OfflineMapTileManager(private val context: Context) {

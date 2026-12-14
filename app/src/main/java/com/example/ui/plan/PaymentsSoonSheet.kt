@@ -1,5 +1,6 @@
 package com.example.ui.plan
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -41,10 +42,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.billing.PricingTier
+import com.example.data.config.BrandConfig
 import com.example.ui.theme.CockpitSurface
 import com.example.ui.theme.CockpitSurfaceOutline
 import com.example.ui.theme.CockpitVoid
@@ -86,20 +91,20 @@ fun PaymentsSoonSheet(
                     modifier = Modifier
                         .size(46.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(PulseCyan.copy(alpha = 0.16f))
-                        .border(1.dp, PulseCyan.copy(alpha = 0.45f), RoundedCornerShape(14.dp)),
+                        .background(Color(0xFF0B1220))
+                        .border(1.dp, PulseCyan.copy(alpha = 0.5f), RoundedCornerShape(14.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Payments,
-                        contentDescription = null,
-                        tint = PulseCyan,
-                        modifier = Modifier.size(24.dp)
+                    Image(
+                        painter = painterResource(R.drawable.roadpulse_icon_dark),
+                        contentDescription = BrandConfig.LOGO_CONTENT_DESCRIPTION,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(46.dp)
                     )
                 }
                 Column {
                     Text(
-                        text = "ROADPULSE PRO CHECKOUT",
+                        text = "${BrandConfig.APP_NAME.uppercase()} PRO CHECKOUT",
                         style = TabularLabelStyle,
                         color = PulseCyan
                     )
@@ -154,7 +159,7 @@ fun PaymentsSoonSheet(
                             tint = PulseEmerald
                         )
                         Text(
-                            text = feedbackMessage ?: "You're on the RoadPulse Pro launch waitlist! We'll notify you as soon as checkout opens.",
+                            text = feedbackMessage ?: "You're on the ${BrandConfig.APP_NAME} Pro launch waitlist! We'll notify you as soon as checkout opens.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = Color.White
                         )

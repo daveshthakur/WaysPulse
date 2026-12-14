@@ -3,6 +3,7 @@ package com.example.ui.plan
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,12 +44,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.billing.BillingConfig
 import com.example.data.billing.PricingTier
 import com.example.data.billing.ProFeature
+import com.example.data.config.BrandConfig
 import com.example.ui.theme.CockpitSurface
 import com.example.ui.theme.CockpitSurfaceElevated
 import com.example.ui.theme.CockpitSurfaceOutline
@@ -96,29 +101,26 @@ fun ProFeatureGateSheet(
                     modifier = Modifier
                         .size(46.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(
-                            if (planAccess.trialEnded) TrafficSlow.copy(alpha = 0.16f)
-                            else PulseCyan.copy(alpha = 0.16f)
-                        )
+                        .background(Color(0xFF0B1220))
                         .border(
                             1.dp,
-                            if (planAccess.trialEnded) TrafficSlow.copy(alpha = 0.45f)
-                            else PulseCyan.copy(alpha = 0.45f),
+                            if (planAccess.trialEnded) TrafficSlow.copy(alpha = 0.55f)
+                            else PulseCyan.copy(alpha = 0.55f),
                             RoundedCornerShape(14.dp)
                         ),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = if (planAccess.trialEnded) Icons.Rounded.Lock else Icons.Rounded.AutoAwesome,
-                        contentDescription = null,
-                        tint = if (planAccess.trialEnded) TrafficSlow else PulseCyan,
-                        modifier = Modifier.size(24.dp)
+                    Image(
+                        painter = painterResource(R.drawable.roadpulse_icon_dark),
+                        contentDescription = BrandConfig.LOGO_CONTENT_DESCRIPTION,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(46.dp)
                     )
                 }
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (planAccess.trialEnded) "YOUR TRIAL HAS ENDED" else "ROADPULSE PRO",
+                        text = if (planAccess.trialEnded) "YOUR TRIAL HAS ENDED" else "${BrandConfig.APP_NAME.uppercase()} PRO",
                         style = TabularLabelStyle,
                         color = if (planAccess.trialEnded) TrafficSlow else PulseCyan
                     )
@@ -132,7 +134,7 @@ fun ProFeatureGateSheet(
 
             Text(
                 text = if (planAccess.trialEnded) {
-                    "Upgrade to RoadPulse Pro to keep using ${feature.title} and all Pro cockpit features."
+                    "Upgrade to ${BrandConfig.APP_NAME} Pro to keep using ${feature.title} and all Pro cockpit features."
                 } else {
                     feature.description
                 },

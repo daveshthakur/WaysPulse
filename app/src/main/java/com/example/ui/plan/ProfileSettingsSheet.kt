@@ -1,5 +1,6 @@
 package com.example.ui.plan
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -51,13 +52,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.R
 import com.example.data.billing.ProFeature
+import com.example.data.config.BrandConfig
 import com.example.data.model.PlanTier
 import com.example.data.repository.SetupDiagnosticsReport
+import com.example.service.VoiceSpeechRate
 import com.example.ui.theme.CockpitSurface
 import com.example.ui.theme.CockpitSurfaceElevated
 import com.example.ui.theme.CockpitSurfaceOutline
@@ -77,6 +82,7 @@ fun ProfileSettingsSheet(
     setupReport: SetupDiagnosticsReport,
     themeMode: CockpitThemeMode,
     voiceEnabled: Boolean,
+    voiceSpeechRate: VoiceSpeechRate,
     cameraQuietMode: Boolean,
     isSigningIn: Boolean,
     onSignInWithGoogle: () -> Unit,
@@ -86,6 +92,9 @@ fun ProfileSettingsSheet(
     onRecheckSetup: () -> Unit,
     onCycleThemeMode: () -> Unit,
     onToggleVoice: () -> Unit,
+    onSelectVoiceSpeechRate: (VoiceSpeechRate) -> Unit,
+    onTestTurnVoice: () -> Unit,
+    onTestCameraVoice: () -> Unit,
     onToggleCameraQuietMode: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     onDismiss: () -> Unit
@@ -102,11 +111,34 @@ fun ProfileSettingsSheet(
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text(
-                text = "Profile & Cockpit Settings",
-                style = MaterialTheme.typography.titleLarge,
-                color = Color.White
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.roadpulse_icon_dark),
+                    contentDescription = BrandConfig.LOGO_CONTENT_DESCRIPTION,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .border(1.dp, PulseCyan.copy(alpha = 0.45f), RoundedCornerShape(11.dp))
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${BrandConfig.APP_NAME} Settings",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = Color.White
+                    )
+                    Text(
+                        text = BrandConfig.TAGLINE,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
 
             // Account / Guest Card
             Surface(
@@ -348,6 +380,82 @@ fun ProfileSettingsSheet(
                     .fillMaxWidth()
                     .testTag("settings_camera_quiet_mode_tile")
             )
+
+            // Dedicated Voice Guidance & Speed Camera Alert Audio Controls
+            Surface(
+                color = CockpitVoid.copy(alpha = 0.85f),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, CockpitSurfaceOutline, RoundedCornerShape(16.dp))
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "VOICE GUIDANCE & CAMERA TTS",
+                        style = TabularLabelStyle,
+                        color = PulseCyan,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Announces upcoming turns (1 km, 500 m, 200 m, now) and progressive speed camera warnings with music ducking.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        VoiceSpeechRate.entries.forEach { rate ->
+                            val selected = rate == voiceSpeechRate
+                            Surface(
+                                color = if (selected) PulseCyan.copy(alpha = 0.2f) else CockpitSurfaceElevated,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .border(
+                                        1.dp,
+                                        if (selected) PulseCyan else CockpitSurfaceOutline,
+                                        RoundedCornerShape(12.dp)
+                                    )
+                                    .clickable { onSelectVoiceSpeechRate(rate) }
+                                    .testTag("voice_rate_${rate.name.lowercase()}")
+                            ) {
+                                Text(
+                                    text = rate.label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (selected) PulseCyan else Color.White,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    modifier = Modifier.padding(vertical = 9.dp, horizontal = 8.dp)
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        SettingsQuickTile(
+                            icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                            label = "Test Turn Alert",
+                            onClick = onTestTurnVoice,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_test_turn_voice_button")
+                        )
+                        SettingsQuickTile(
+                            icon = Icons.Rounded.Radar,
+                            label = "Test Camera Alert",
+                            onClick = onTestCameraVoice,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_test_camera_voice_button")
+                        )
+                    }
+                }
+            }
 
             Spacer(Modifier.height(6.dp))
         }

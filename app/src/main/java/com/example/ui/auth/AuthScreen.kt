@@ -64,6 +64,7 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.example.R
+import com.example.data.config.BrandConfig
 import com.example.ui.theme.CockpitBase
 import com.example.ui.theme.CockpitSurface
 import com.example.ui.theme.CockpitSurfaceOutline
@@ -262,8 +263,8 @@ fun AuthScreen(
                         .border(1.5.dp, PulseCyan.copy(alpha = 0.45f), RoundedCornerShape(24.dp))
                 ) {
                     Image(
-                        painter = painterResource(R.drawable.roadpulse_logo_final_1796571443803),
-                        contentDescription = stringResource(R.string.app_name),
+                        painter = painterResource(R.drawable.roadpulse_icon_dark),
+                        contentDescription = BrandConfig.LOGO_CONTENT_DESCRIPTION,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -281,7 +282,7 @@ fun AuthScreen(
                 Spacer(Modifier.height(8.dp))
 
                 Text(
-                    text = stringResource(R.string.app_name),
+                    text = BrandConfig.APP_NAME,
                     style = MaterialTheme.typography.displayLarge,
                     color = MaterialTheme.colorScheme.onBackground
                 )
@@ -289,7 +290,7 @@ fun AuthScreen(
                 Spacer(Modifier.height(8.dp))
 
                 Text(
-                    text = stringResource(R.string.auth_headline),
+                    text = BrandConfig.TAGLINE,
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center

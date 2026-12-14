@@ -10,6 +10,9 @@ import com.example.data.model.IncidentCategory
 import com.example.data.model.LatLngPoint
 import com.example.data.model.LiveTrafficSegment
 import com.example.data.model.ManeuverInstruction
+import com.example.data.model.PlaceKind
+import com.example.data.model.PlaceSearchProvider
+import com.example.data.model.QuickExploreCategory
 import com.example.data.model.RawVectorFlowFeature
 import com.example.data.model.RouteOption
 import com.example.data.model.RouteTrafficSegment
@@ -18,16 +21,21 @@ import com.example.data.model.TrafficLevel
 import com.example.data.model.VisibleMapBounds
 import com.example.data.network.ApiKeys
 import com.example.data.network.MapboxApiService
+import com.example.data.network.MapboxSearchBoxSuggestionDto
 import com.example.data.network.NetworkModule
 import com.example.data.network.TomTomApiService
 import com.example.data.network.TomTomRouteDto
+import com.example.data.network.TomTomSearchResultDto
 import com.example.service.RouteMath
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -48,44 +56,441 @@ class NavigationRepository(
         dao.saveLastRoute(route.toEntity())
     }
 
+    /**
+     * Hybrid Dual-Engine Place Search combining TomTom Search API v2 (rich companies, malls,
+     * infrastructure POIs, exact building/street addresses) and Mapbox Search Box API v1
+     * (complementary global POIs, landmarks, and localities) concurrently.
+     */
     suspend fun searchPlaces(
         query: String,
-        proximity: LatLngPoint
+        proximity: LatLngPoint,
+        sessionToken: String = java.util.UUID.randomUUID().toString()
     ): Result<List<GeocodingPlace>> = withContext(Dispatchers.IO) {
         val trimmed = query.trim()
         if (trimmed.length < 2) return@withContext Result.success(emptyList())
+
+        val hasTomTom = ApiKeys.isTomTomConfigured()
+        val hasMapbox = ApiKeys.isMapboxConfigured()
+        if (!hasTomTom && !hasMapbox) {
+            return@withContext Result.failure(
+                IllegalStateException("Add TOMTOM_KEY or MAPBOX_TOKEN in AI Studio Secrets to search places.")
+            )
+        }
+
+        coroutineScope {
+            val tomtomDeferred = async {
+                if (!hasTomTom) Result.success(emptyList())
+                else runTomTomFuzzySearch(trimmed, proximity)
+            }
+            val mapboxDeferred = async {
+                if (!hasMapbox) Result.success(emptyList())
+                else runMapboxSearchBoxSuggest(trimmed, proximity, sessionToken)
+            }
+
+            val tomtomResult = tomtomDeferred.await()
+            val mapboxResult = mapboxDeferred.await()
+
+            val tomtomPlaces = tomtomResult.getOrDefault(emptyList())
+            val mapboxPlaces = mapboxResult.getOrDefault(emptyList())
+
+            if (tomtomPlaces.isEmpty() && mapboxPlaces.isEmpty()) {
+                val firstErr = tomtomResult.exceptionOrNull() ?: mapboxResult.exceptionOrNull()
+                if (firstErr != null) {
+                    return@coroutineScope Result.failure(firstErr)
+                }
+                return@coroutineScope Result.success(emptyList())
+            }
+
+            val merged = mergeAndDeduplicatePlaces(
+                tomtomPlaces = tomtomPlaces,
+                mapboxPlaces = mapboxPlaces,
+                maxResults = 14
+            )
+            Result.success(merged)
+        }
+    }
+
+    /**
+     * Quick Category Explore: queries real nearby malls, corporate offices, hospitals, metro
+     * stations, fuel/EV, restaurants, or parking around [proximity] using TomTom POI Search v2
+     * (or Mapbox Search Box if only Mapbox is configured).
+     */
+    suspend fun exploreNearbyCategory(
+        category: QuickExploreCategory,
+        proximity: LatLngPoint,
+        sessionToken: String = java.util.UUID.randomUUID().toString()
+    ): Result<List<GeocodingPlace>> = withContext(Dispatchers.IO) {
+        if (ApiKeys.isTomTomConfigured()) {
+            try {
+                val response = tomtomService.poiSearch(
+                    query = category.queryTerm,
+                    apiKey = ApiKeys.tomtomKey,
+                    lat = proximity.latitude,
+                    lon = proximity.longitude,
+                    radiusMeters = 15_000,
+                    limit = 12
+                )
+                if (response.isSuccessful) {
+                    val places = response.body()?.results.orEmpty()
+                        .mapNotNull { it.toGeocodingPlace(proximity, fallbackKind = category.placeKind) }
+                        .sortedBy { it.distanceMeters ?: Int.MAX_VALUE }
+                    return@withContext Result.success(places)
+                }
+            } catch (_: Exception) {
+                // Fall through to Mapbox Search Box if available
+            }
+        }
+        if (ApiKeys.isMapboxConfigured()) {
+            return@withContext runMapboxSearchBoxSuggest(
+                query = category.queryTerm,
+                proximity = proximity,
+                sessionToken = sessionToken,
+                fallbackKind = category.placeKind
+            )
+        }
+        Result.failure(
+            IllegalStateException("Configure TOMTOM_KEY or MAPBOX_TOKEN in AI Studio Secrets to explore nearby places.")
+        )
+    }
+
+    /**
+     * Resolves exact coordinates and phone/address metadata for a Mapbox Search Box suggestion
+     * using the matching [sessionToken]. Already-resolved places (TomTom/Saved/Recent) return immediately.
+     */
+    suspend fun resolvePlaceDetails(
+        place: GeocodingPlace,
+        proximity: LatLngPoint,
+        sessionToken: String
+    ): Result<GeocodingPlace> = withContext(Dispatchers.IO) {
+        if (place.hasCoordinates || place.mapboxRetrieveId.isNullOrBlank()) {
+            return@withContext Result.success(place)
+        }
         if (!ApiKeys.isMapboxConfigured()) {
             return@withContext Result.failure(
-                IllegalStateException("Mapbox token not configured. Add MAPBOX_TOKEN in AI Studio Secrets.")
+                IllegalStateException("Mapbox token not configured.")
             )
         }
         try {
-            val response = mapboxService.geocodePlaces(
-                query = trimmed,
+            val response = mapboxService.searchBoxRetrieve(
+                mapboxId = place.mapboxRetrieveId,
+                accessToken = ApiKeys.mapboxToken,
+                sessionToken = sessionToken
+            )
+            if (!response.isSuccessful) {
+                return@withContext Result.failure(
+                    IllegalStateException("Could not resolve place coordinates (HTTP ${response.code()})")
+                )
+            }
+            val feature = response.body()?.features?.firstOrNull()
+                ?: return@withContext Result.failure(IllegalStateException("No coordinates found for ${place.name}"))
+            val props = feature.properties
+            val lon = props?.coordinates?.longitude ?: feature.geometry?.coordinates?.getOrNull(0)
+            val lat = props?.coordinates?.latitude ?: feature.geometry?.coordinates?.getOrNull(1)
+            if (lat == null || lon == null) {
+                return@withContext Result.failure(IllegalStateException("Missing location coordinates for ${place.name}"))
+            }
+            val fullAddress = props?.fullAddress?.takeIf { it.isNotBlank() }
+                ?: listOfNotNull(
+                    props?.address?.takeIf { it.isNotBlank() },
+                    props?.placeFormatted?.takeIf { it.isNotBlank() }
+                ).joinToString(", ").ifBlank { place.address }
+
+            val dist = RouteMath.haversineMeters(proximity, LatLngPoint(lat, lon)).roundToInt()
+            val categories = props?.poiCategory.orEmpty()
+            val resolvedKind = if (categories.isNotEmpty() || !props?.featureType.isNullOrBlank()) {
+                classifyPlaceKind(categories, props?.featureType, place.name)
+            } else {
+                place.placeKind
+            }
+            val resolvedCategoryLabel = categories.firstOrNull()
+                ?.replace('_', ' ')
+                ?.replaceFirstChar { it.titlecase(Locale.getDefault()) }
+                ?: place.categoryLabel.ifBlank { resolvedKind.defaultLabel }
+
+            Result.success(
+                place.copy(
+                    name = props?.name?.takeIf { it.isNotBlank() } ?: place.name,
+                    address = fullAddress,
+                    latitude = lat,
+                    longitude = lon,
+                    categoryLabel = resolvedCategoryLabel,
+                    placeKind = resolvedKind,
+                    distanceMeters = dist,
+                    phoneNumber = props?.metadata?.phone?.takeIf { it.isNotBlank() } ?: place.phoneNumber,
+                    hasCoordinates = true
+                )
+            )
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun runTomTomFuzzySearch(
+        query: String,
+        proximity: LatLngPoint
+    ): Result<List<GeocodingPlace>> {
+        return try {
+            val response = tomtomService.fuzzySearch(
+                query = query,
+                apiKey = ApiKeys.tomtomKey,
+                typeahead = true,
+                limit = 10,
+                lat = proximity.latitude,
+                lon = proximity.longitude,
+                idxSet = "POI,PAD,Addr,Str,Xstr,Geo"
+            )
+            if (!response.isSuccessful) {
+                return Result.failure(IllegalStateException("TomTom Search failed (HTTP ${response.code()})"))
+            }
+            val places = response.body()?.results.orEmpty().mapNotNull { it.toGeocodingPlace(proximity) }
+            Result.success(places)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun runMapboxSearchBoxSuggest(
+        query: String,
+        proximity: LatLngPoint,
+        sessionToken: String,
+        fallbackKind: PlaceKind? = null
+    ): Result<List<GeocodingPlace>> {
+        return try {
+            val response = mapboxService.searchBoxSuggest(
+                query = query,
+                accessToken = ApiKeys.mapboxToken,
+                sessionToken = sessionToken,
+                proximity = "${proximity.longitude},${proximity.latitude}",
+                limit = 8
+            )
+            if (response.isSuccessful) {
+                val suggestions = response.body()?.suggestions.orEmpty()
+                val mapped = suggestions.mapNotNull { it.toGeocodingPlace(fallbackKind) }
+                return Result.success(mapped)
+            }
+            // Graceful fallback to Mapbox Geocoding v5 if Search Box returns non-2xx
+            val v5Resp = mapboxService.geocodePlaces(
+                query = query,
                 accessToken = ApiKeys.mapboxToken,
                 proximity = "${proximity.longitude},${proximity.latitude}",
                 autocomplete = true,
                 limit = 6
             )
-            if (!response.isSuccessful) {
-                return@withContext Result.failure(
-                    IllegalStateException("Mapbox Geocoding failed (HTTP ${response.code()})")
-                )
+            if (!v5Resp.isSuccessful) {
+                return Result.failure(IllegalStateException("Mapbox Search failed (HTTP ${response.code()})"))
             }
-            val features = response.body()?.features.orEmpty()
+            val features = v5Resp.body()?.features.orEmpty()
             val results = features.mapNotNull { dto ->
                 if (dto.center.size < 2) return@mapNotNull null
+                val lat = dto.center[1]
+                val lon = dto.center[0]
+                val name = dto.text.ifBlank { dto.placeName }
+                val kind = fallbackKind ?: classifyPlaceKind(dto.placeType, dto.placeType.firstOrNull(), name)
+                val dist = RouteMath.haversineMeters(proximity, LatLngPoint(lat, lon)).roundToInt()
                 GeocodingPlace(
-                    id = dto.id.ifBlank { "${dto.center[1]}_${dto.center[0]}" },
-                    name = dto.text.ifBlank { dto.placeName },
+                    id = "mbv5_${dto.id.ifBlank { "${lat}_${lon}" }}",
+                    name = name,
                     address = dto.placeName,
-                    latitude = dto.center[1],
-                    longitude = dto.center[0]
+                    latitude = lat,
+                    longitude = lon,
+                    categoryLabel = kind.defaultLabel,
+                    placeKind = kind,
+                    distanceMeters = dist,
+                    provider = PlaceSearchProvider.MAPBOX_SEARCHBOX,
+                    hasCoordinates = true
                 )
             }
             Result.success(results)
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    private fun TomTomSearchResultDto.toGeocodingPlace(
+        proximity: LatLngPoint,
+        fallbackKind: PlaceKind? = null
+    ): GeocodingPlace? {
+        val lat = position?.lat ?: return null
+        val lon = position.lon ?: return null
+        val poiName = poi?.name?.takeIf { it.isNotBlank() }
+        val streetDisplay = listOfNotNull(
+            address?.streetNumber?.takeIf { it.isNotBlank() },
+            address?.streetName?.takeIf { it.isNotBlank() }
+        ).joinToString(" ").takeIf { it.isNotBlank() }
+
+        val displayName = poiName
+            ?: streetDisplay
+            ?: address?.municipalitySubdivision?.takeIf { it.isNotBlank() }
+            ?: address?.municipality?.takeIf { it.isNotBlank() }
+            ?: address?.freeformAddress?.takeIf { it.isNotBlank() }
+            ?: return null
+
+        val fullAddress = address?.freeformAddress?.takeIf { it.isNotBlank() }
+            ?: listOfNotNull(
+                streetDisplay,
+                address?.municipalitySubdivision?.takeIf { it.isNotBlank() },
+                address?.municipality?.takeIf { it.isNotBlank() },
+                address?.countrySubdivision?.takeIf { it.isNotBlank() }
+            ).joinToString(", ").ifBlank { displayName }
+
+        val categories = poi?.categories.orEmpty()
+        val kind = classifyPlaceKind(categories, type.ifBlank { entityType }, displayName)
+            .let { detected ->
+                if (detected == PlaceKind.ADDRESS && fallbackKind != null) fallbackKind else detected
+            }
+        val rawCategory = categories.firstOrNull()
+            ?.replaceFirstChar { it.titlecase(Locale.getDefault()) }
+            ?: when (type) {
+                "Point Address" -> "Building Address"
+                "Street" -> "Street"
+                "Cross Street" -> "Intersection"
+                "Geography" -> entityType?.replace("MunicipalitySubdivision", "Locality") ?: "Area"
+                else -> kind.defaultLabel
+            }
+
+        val distanceMeters = dist?.roundToInt()
+            ?: RouteMath.haversineMeters(proximity, LatLngPoint(lat, lon)).roundToInt()
+
+        return GeocodingPlace(
+            id = "tt_${id.ifBlank { "${lat}_${lon}" }}",
+            name = displayName,
+            address = fullAddress,
+            latitude = lat,
+            longitude = lon,
+            categoryLabel = rawCategory,
+            placeKind = kind,
+            distanceMeters = distanceMeters,
+            phoneNumber = poi?.phone?.takeIf { it.isNotBlank() },
+            provider = PlaceSearchProvider.TOMTOM_POI,
+            hasCoordinates = true
+        )
+    }
+
+    private fun MapboxSearchBoxSuggestionDto.toGeocodingPlace(
+        fallbackKind: PlaceKind? = null
+    ): GeocodingPlace? {
+        if (mapboxId.isBlank() || name.isBlank()) return null
+        val categories = poiCategory.orEmpty()
+        val kind = classifyPlaceKind(categories, featureType, name).let { detected ->
+            if (detected == PlaceKind.ADDRESS && fallbackKind != null) fallbackKind else detected
+        }
+        val categoryLabel = categories.firstOrNull()
+            ?.replace('_', ' ')
+            ?.replaceFirstChar { it.titlecase(Locale.getDefault()) }
+            ?: when (featureType?.lowercase(Locale.US)) {
+                "poi" -> kind.defaultLabel
+                "address" -> "Building Address"
+                "street" -> "Street"
+                "neighborhood", "locality" -> "Neighborhood"
+                "place" -> "City / Area"
+                else -> kind.defaultLabel
+            }
+
+        val formattedAddress = fullAddress?.takeIf { it.isNotBlank() }
+            ?: listOfNotNull(
+                address?.takeIf { it.isNotBlank() },
+                placeFormatted?.takeIf { it.isNotBlank() }
+            ).joinToString(", ").ifBlank { name }
+
+        return GeocodingPlace(
+            id = "mbsb_$mapboxId",
+            name = name,
+            address = formattedAddress,
+            latitude = 0.0,
+            longitude = 0.0,
+            categoryLabel = categoryLabel,
+            placeKind = kind,
+            distanceMeters = distance?.roundToInt(),
+            provider = PlaceSearchProvider.MAPBOX_SEARCHBOX,
+            mapboxRetrieveId = mapboxId,
+            hasCoordinates = false
+        )
+    }
+
+    private fun mergeAndDeduplicatePlaces(
+        tomtomPlaces: List<GeocodingPlace>,
+        mapboxPlaces: List<GeocodingPlace>,
+        maxResults: Int
+    ): List<GeocodingPlace> {
+        val merged = ArrayList<GeocodingPlace>(maxResults)
+        val seenKeys = HashSet<String>()
+
+        fun normalizeKey(text: String): String =
+            text.lowercase(Locale.US).replace(Regex("[^a-z0-9]"), "")
+
+        fun isDuplicate(candidate: GeocodingPlace): Boolean {
+            val candNameKey = normalizeKey(candidate.name)
+            if (candNameKey.isBlank()) return true
+            for (existing in merged) {
+                val existNameKey = normalizeKey(existing.name)
+                val sameName = existNameKey == candNameKey ||
+                    (candNameKey.length >= 6 && (existNameKey.contains(candNameKey) || candNameKey.contains(existNameKey)))
+                if (!sameName) continue
+                if (candidate.hasCoordinates && existing.hasCoordinates) {
+                    val meters = RouteMath.haversineMeters(
+                        LatLngPoint(candidate.latitude, candidate.longitude),
+                        LatLngPoint(existing.latitude, existing.longitude)
+                    )
+                    if (meters < 220.0) return true
+                } else {
+                    // Compare locality tokens when Mapbox suggestion hasn't retrieved coordinates yet
+                    val candAddr = normalizeKey(candidate.address)
+                    val existAddr = normalizeKey(existing.address)
+                    if (existNameKey == candNameKey || candAddr.take(16) == existAddr.take(16)) {
+                        return true
+                    }
+                }
+            }
+            return false
+        }
+
+        // Prioritize TomTom POI & building results first (already have exact coordinates + phone + distance)
+        for (place in tomtomPlaces) {
+            if (merged.size >= maxResults) break
+            val key = "${normalizeKey(place.name)}_${(place.latitude * 1000).roundToInt()}_${(place.longitude * 1000).roundToInt()}"
+            if (seenKeys.add(key) && !isDuplicate(place)) {
+                merged.add(place)
+            }
+        }
+
+        // Interleave unique Mapbox Search Box results to fill any gaps
+        for (place in mapboxPlaces) {
+            if (merged.size >= maxResults) break
+            if (!isDuplicate(place)) {
+                merged.add(place)
+            }
+        }
+
+        return merged
+    }
+
+    private fun classifyPlaceKind(
+        categories: List<String>,
+        featureType: String?,
+        placeName: String
+    ): PlaceKind {
+        val haystack = (categories + listOfNotNull(featureType, placeName))
+            .joinToString(" ")
+            .lowercase(Locale.US)
+
+        return when {
+            listOf("mall", "shopping", "plaza", "market", "store", "retail", "supermarket", "emporium", "bazaar", "complex")
+                .any { haystack.contains(it) } -> PlaceKind.MALL
+            listOf("company", "office", "corporate", "business", "tech park", "cyber", "tower", "infotech", "software", "bank", "headquarter", "industrial", "enterprise", "solutions", "technologies", "pvt", "ltd", "inc")
+                .any { haystack.contains(it) } -> PlaceKind.COMPANY
+            listOf("hospital", "clinic", "medical", "pharmacy", "health", "doctor", "aiims", "apollo", "fortis", "medanta", "max health")
+                .any { haystack.contains(it) } -> PlaceKind.HOSPITAL
+            listOf("metro", "station", "railway", "airport", "terminal", "bus", "transit", "subway", "train")
+                .any { haystack.contains(it) } -> PlaceKind.TRANSIT
+            listOf("fuel", "petrol", "gas station", "charging", "ev ", "cng", "diesel", "indian oil", "hpcl", "bpcl")
+                .any { haystack.contains(it) } -> PlaceKind.FUEL
+            listOf("parking", "garage")
+                .any { haystack.contains(it) } -> PlaceKind.PARKING
+            listOf("restaurant", "cafe", "coffee", "food", "hotel", "bakery", "bar", "pub", "diner", "bistro")
+                .any { haystack.contains(it) } -> PlaceKind.FOOD
+            listOf("park", "monument", "temple", "fort", "museum", "stadium", "school", "college", "university", "government", "embassy", "bridge", "flyover", "gate", "landmark")
+                .any { haystack.contains(it) } -> PlaceKind.LANDMARK
+            else -> PlaceKind.ADDRESS
         }
     }
 

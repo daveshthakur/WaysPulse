@@ -1,12 +1,18 @@
 package com.example.ui.cockpit
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,6 +73,8 @@ import com.example.data.model.RouteOption
 import com.example.data.model.TrafficLevel
 import com.example.service.NavigationProgress
 import com.example.service.RouteMath
+import com.example.service.VoiceAlertKind
+import com.example.service.VoiceAnnouncement
 import com.example.ui.theme.CockpitSurface
 import com.example.ui.theme.CockpitSurfaceElevated
 import com.example.ui.theme.CockpitSurfaceOutline
@@ -85,6 +93,8 @@ fun TurnByTurnTopBanner(
     isRerouting: Boolean,
     secondsSinceUpdate: Long,
     isOnline: Boolean,
+    voiceEnabled: Boolean = true,
+    onRepeatVoicePrompt: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val nextInstruction = progress?.nextInstruction
@@ -108,6 +118,7 @@ fun TurnByTurnTopBanner(
             modifier = Modifier
                 .fillMaxWidth()
                 .border(1.5.dp, PulseEmerald.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
+                .clickable(enabled = voiceEnabled && !isRerouting, onClick = onRepeatVoicePrompt)
                 .testTag("hud_next_turn_card")
         ) {
             Row(
@@ -141,11 +152,24 @@ fun TurnByTurnTopBanner(
                             style = TabularHeadlineStyle,
                             color = if (isRerouting) TrafficSlow else Color.White
                         )
-                        LiveFreshnessChip(
-                            secondsSinceUpdate = secondsSinceUpdate,
-                            isOnline = isOnline,
-                            compact = true
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (voiceEnabled && !isRerouting) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                                    contentDescription = "Tap turn banner to repeat voice guidance",
+                                    tint = PulseCyan,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            LiveFreshnessChip(
+                                secondsSinceUpdate = secondsSinceUpdate,
+                                isOnline = isOnline,
+                                compact = true
+                            )
+                        }
                     }
                     Spacer(Modifier.height(2.dp))
                     Text(
@@ -171,6 +195,76 @@ fun TurnByTurnTopBanner(
         // Lane guidance strip derived from upcoming maneuver
         if (!isRerouting && maneuverCode.isNotBlank()) {
             LaneGuidanceBar(maneuverCode = maneuverCode)
+        }
+    }
+}
+
+@Composable
+fun VoiceAnnouncementPill(
+    announcement: VoiceAnnouncement?,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = announcement != null,
+        enter = fadeIn() + slideInVertically { -it / 2 },
+        exit = fadeOut() + slideOutVertically { -it / 2 },
+        modifier = modifier
+    ) {
+        val current = announcement ?: return@AnimatedVisibility
+        val accent = when {
+            current.kind == VoiceAlertKind.CAMERA && current.isUrgent -> TrafficHeavy
+            current.kind == VoiceAlertKind.CAMERA -> TrafficSlow
+            else -> PulseCyan
+        }
+        val kindTag = when (current.kind) {
+            VoiceAlertKind.CAMERA -> if (current.isUrgent) "CAMERA WARNING" else "CAMERA VOICE"
+            VoiceAlertKind.TURN -> "VOICE GUIDANCE"
+            VoiceAlertKind.SYSTEM -> "VOICE ALERT"
+        }
+        Surface(
+            color = CockpitVoid.copy(alpha = 0.94f),
+            shape = RoundedCornerShape(16.dp),
+            shadowElevation = 8.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.2.dp, accent.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
+                .testTag("hud_voice_announcement_pill")
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(accent.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                        contentDescription = kindTag,
+                        tint = accent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = kindTag,
+                        style = TabularLabelStyle,
+                        color = accent,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = current.text,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
     }
 }

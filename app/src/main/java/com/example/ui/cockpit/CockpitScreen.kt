@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -67,9 +68,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,6 +85,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.billing.ProFeature
+import com.example.data.config.BrandConfig
 import com.example.data.model.LatLngPoint
 import com.example.data.model.MapStyleOption
 import com.example.data.model.PlaceCategory
@@ -201,6 +206,8 @@ fun CockpitScreen(
             enforcementMarkers = state.allEnforcementMarkers,
             selectedCameraId = state.selectedEnforcementMarker?.id,
             corridorStops = state.corridorStops,
+            selectedPlacePreview = state.selectedPlacePreview,
+            placePreviewNonce = state.placePreviewNonce,
             isNavigating = state.isNavigating,
             onRouteTapped = { index -> viewModel.selectRouteOption(index, planAccess.isPro) },
             onIncidentTapped = { incidentId -> viewModel.onIncidentMarkerTapped(incidentId) },
@@ -226,7 +233,13 @@ fun CockpitScreen(
                     progress = state.navigationProgress,
                     isRerouting = state.isRerouting,
                     secondsSinceUpdate = state.secondsSinceUpdate,
-                    isOnline = state.isOnline
+                    isOnline = state.isOnline,
+                    voiceEnabled = state.voiceEnabled,
+                    onRepeatVoicePrompt = { viewModel.repeatNextTurnVoicePrompt() }
+                )
+                VoiceAnnouncementPill(
+                    announcement = state.activeVoiceAnnouncement,
+                    modifier = Modifier.padding(horizontal = 14.dp)
                 )
                 // Stage 3 Pro: Progressive 1 km -> 500 m -> 200 m Speed Camera & Overspeed Alert Banner
                 CameraAlertHudBanner(
@@ -284,41 +297,36 @@ fun CockpitScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    // Left: Freshness chip + subtle Trial countdown chip
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.weight(1f)
+                    // Left: Official RoadPulse brand logo (dark logo on dark cockpit, light logo on day map)
+                    val logoBgColor = if (state.isDarkCockpit) Color(0xFF0B1220) else Color.White
+                    val logoBorderColor = if (state.isDarkCockpit) {
+                        CockpitSurfaceOutline
+                    } else {
+                        Color(0xFFD6E0EE)
+                    }
+                    Surface(
+                        color = logoBgColor,
+                        shape = RoundedCornerShape(12.dp),
+                        shadowElevation = 6.dp,
+                        modifier = Modifier
+                            .height(38.dp)
+                            .border(1.dp, logoBorderColor, RoundedCornerShape(12.dp))
+                            .testTag("topbar_brand_logo")
                     ) {
-                        LiveFreshnessChip(
-                            secondsSinceUpdate = state.secondsSinceUpdate,
-                            isOnline = state.isOnline,
-                            compact = true
+                        Image(
+                            painter = painterResource(
+                                if (state.isDarkCockpit) {
+                                    R.drawable.roadpulse_logo_dark
+                                } else {
+                                    R.drawable.roadpulse_logo_light
+                                }
+                            ),
+                            contentDescription = BrandConfig.LOGO_CONTENT_DESCRIPTION,
+                            contentScale = ContentScale.FillHeight,
+                            modifier = Modifier
+                                .height(38.dp)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
                         )
-                        AnimatedVisibility(
-                            visible = planAccess.plan == PlanTier.TRIAL && planAccess.isPro && planAccess.trialDaysLeft > 0,
-                            enter = fadeIn(),
-                            exit = fadeOut()
-                        ) {
-                            val days = planAccess.trialDaysLeft
-                            val dayLabel = if (days == 1) "1 day left" else "$days days left"
-                            Surface(
-                                color = CockpitVoid.copy(alpha = 0.9f),
-                                shape = RoundedCornerShape(999.dp),
-                                modifier = Modifier
-                                    .border(1.dp, PulseCyan.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
-                                    .clickable { viewModel.openProfileSheet() }
-                                    .testTag("trial_countdown_chip")
-                            ) {
-                                Text(
-                                    text = "Trial: $dayLabel",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = PulseCyan,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
-                                )
-                            }
-                        }
                     }
 
                     // Right: Optional Google Sign-In / User Avatar Chip + Offline Maps + Settings
@@ -436,6 +444,43 @@ fun CockpitScreen(
                                     )
                                 }
                             }
+                        }
+                    }
+                }
+
+                // Live Freshness + Trial Countdown status row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    LiveFreshnessChip(
+                        secondsSinceUpdate = state.secondsSinceUpdate,
+                        isOnline = state.isOnline,
+                        compact = true
+                    )
+                    AnimatedVisibility(
+                        visible = planAccess.plan == PlanTier.TRIAL && planAccess.isPro && planAccess.trialDaysLeft > 0,
+                        enter = fadeIn(),
+                        exit = fadeOut()
+                    ) {
+                        val days = planAccess.trialDaysLeft
+                        val dayLabel = if (days == 1) "1 day left" else "$days days left"
+                        Surface(
+                            color = CockpitVoid.copy(alpha = 0.9f),
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier
+                                .border(1.dp, PulseCyan.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
+                                .clickable { viewModel.openProfileSheet() }
+                                .testTag("trial_countdown_chip")
+                        ) {
+                            Text(
+                                text = "Trial: $dayLabel",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = PulseCyan,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                            )
                         }
                     }
                 }
@@ -660,6 +705,10 @@ fun CockpitScreen(
                     onInspectCamera = { viewModel.selectEnforcementMarker(it) }
                 )
 
+                VoiceAnnouncementPill(
+                    announcement = state.activeVoiceAnnouncement
+                )
+
                 // Stage 3 Free: Tap-to-Expand OSM Speed Camera / Community Report Detail Card
                 CameraDetailCard(
                     marker = state.selectedEnforcementMarker,
@@ -845,6 +894,19 @@ fun CockpitScreen(
                 )
             }
 
+            state.selectedPlacePreview != null -> {
+                PlaceDetailBottomCard(
+                    place = state.selectedPlacePreview!!,
+                    isRouting = state.isRouting,
+                    onDirectionsClick = { viewModel.requestDirectionsToPreviewedPlace() },
+                    onSavePlace = { label, addr, cat, lat, lng ->
+                        viewModel.savePlace(label, addr, cat, lat, lng)
+                    },
+                    onDismiss = { viewModel.dismissPlacePreview() },
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+            }
+
             else -> {
                 IdleSearchBottomDock(
                     isRouting = state.isRouting,
@@ -867,13 +929,16 @@ fun CockpitScreen(
             SearchDestinationSheet(
                 query = state.searchQuery,
                 isSearching = state.isSearching,
+                isResolvingPlace = state.isResolvingPlace,
+                activeExploreCategory = state.activeExploreCategory,
                 searchResults = state.searchResults,
                 searchError = state.searchError,
                 savedPlaces = state.savedPlaces,
                 recentSearches = state.recentSearches,
                 onQueryChange = { viewModel.onSearchQueryChanged(it) },
-                onSelectDestination = { name, addr, pt, q ->
-                    viewModel.selectDestinationAndRoute(name, addr, pt, q)
+                onSelectExploreCategory = { viewModel.onSelectExploreCategory(it) },
+                onSelectPlaceForPreview = { place, q ->
+                    viewModel.selectPlaceForPreview(place, q)
                 },
                 onSavePlace = { label, addr, cat, lat, lng ->
                     viewModel.savePlace(label, addr, cat, lat, lng)
@@ -905,6 +970,7 @@ fun CockpitScreen(
                 setupReport = state.setupReport,
                 themeMode = state.themeMode,
                 voiceEnabled = state.voiceEnabled,
+                voiceSpeechRate = state.voiceSpeechRate,
                 cameraQuietMode = state.cameraQuietMode,
                 isSigningIn = isSigningIn,
                 onSignInWithGoogle = onSignInWithGoogle,
@@ -934,6 +1000,9 @@ fun CockpitScreen(
                 onRecheckSetup = { viewModel.refreshSetupDiagnostics() },
                 onCycleThemeMode = { viewModel.cycleThemeMode() },
                 onToggleVoice = { viewModel.toggleVoiceGuidance() },
+                onSelectVoiceSpeechRate = { viewModel.setVoiceSpeechRate(it) },
+                onTestTurnVoice = { viewModel.testTurnVoiceAlert() },
+                onTestCameraVoice = { viewModel.testCameraVoiceAlert() },
                 onToggleCameraQuietMode = { viewModel.toggleCameraQuietMode(planAccess.isPro) },
                 onOpenDiagnostics = {
                     viewModel.closeProfileSheet()
